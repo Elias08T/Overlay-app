@@ -28,7 +28,8 @@ for f in CommandLine.arguments.dropFirst() {
     var m: [J: CGPoint] = [:]; for j in js { m[j] = pt(first, j)?.0 }
     func D(_ a: J, _ b: J) -> CGFloat { guard let x = m[a], let y = m[b] else { return -1 }; return hypot(x.x - y.x, x.y - y.y) }
     let palm = max(D(.wrist, .middleMCP), D(.indexMCP, .littleMCP) * 1.35)
-    print("==", (f as NSString).lastPathComponent, String(format: "gap %.2f idxReach %.2f midReach %.2f ringReach %.2f littleReach %.2f idx-wrist %.2f thumb-idxMCP %.2f conf t%.2f i%.2f", D(.thumbTip, .indexTip) / palm, D(.indexTip, .indexMCP) / palm, D(.middleTip, .middleMCP) / palm, D(.ringTip, .middleMCP) / palm, D(.littleTip, .littleMCP) / palm, D(.indexTip, .wrist) / palm, D(.thumbTip, .indexMCP) / palm, pt(first, .thumbTip)?.1 ?? 0, pt(first, .indexTip)?.1 ?? 0))
+    func g(_ n: String, _ v: CGFloat) -> String { n + " " + String(format: "%.2f", Double(v / palm)) }
+    print("==", (f as NSString).lastPathComponent, g("gap", D(.thumbTip, .indexTip)), g("idxReach", D(.indexTip, .indexMCP)), g("midReach", D(.middleTip, .middleMCP)), g("ringReach", D(.ringTip, .middleMCP)), g("littleReach", D(.littleTip, .littleMCP)), g("idx-wrist", D(.indexTip, .wrist)), g("thumb-idxMCP", D(.thumbTip, .indexMCP)))
     // how much still fingers seem to shake
     for mode in ["full", "near"] {
         var tx: [J: [CGPoint]] = [:]
@@ -39,9 +40,11 @@ for f in CommandLine.arguments.dropFirst() {
             guard let r = pose(im, roi) else { continue }
             for j in js { if let p = pt(r, j) { tx[j, default: []].append(CGPoint(x: p.0.x - dx, y: p.0.y - dy)) } }
         }
-        func sh(_ j: J) -> String { guard let v = tx[j], v.count > 4 else { return "-" }; return String(format: "%.1f", hypot(std(v.map { $0.x }), std(v.map { $0.y }))) }
-        let mid = zip(tx[.thumbTip] ?? [], tx[.indexTip] ?? []).map { CGPoint(x: ($0.x + $1.x) / 2, y: ($0.y + $1.y) / 2) }
-        let kn = (0..<min(tx[.indexMCP]?.count ?? 0, tx[.middleMCP]?.count ?? 0, tx[.littleMCP]?.count ?? 0)).map { i in CGPoint(x: (tx[.indexMCP]![i].x + tx[.middleMCP]![i].x + tx[.littleMCP]![i].x) / 3, y: (tx[.indexMCP]![i].y + tx[.middleMCP]![i].y + tx[.littleMCP]![i].y) / 3) }
-        print("   shake px \(mode): index \(sh(.indexTip)) thumb \(sh(.thumbTip)) wrist \(sh(.wrist)) mMCP \(sh(.middleMCP)) iMCP \(sh(.indexMCP))", mid.count > 4 ? String(format: "mid %.1f", hypot(std(mid.map { $0.x }), std(mid.map { $0.y }))) : "", kn.count > 4 ? String(format: "knuckles %.1f", hypot(std(kn.map { $0.x }), std(kn.map { $0.y }))) : "", "found", tx[.middleMCP]?.count ?? 0)
+        func sd(_ v: [CGPoint]) -> String { if v.count < 5 { return "-" }; let sx: CGFloat = std(v.map { $0.x }); let sy: CGFloat = std(v.map { $0.y }); return String(format: "%.1f", Double(hypot(sx, sy))) }
+        var mid: [CGPoint] = [], kn: [CGPoint] = []
+        let th = tx[.thumbTip] ?? [], ix = tx[.indexTip] ?? [], a1 = tx[.indexMCP] ?? [], a2 = tx[.middleMCP] ?? [], a3 = tx[.littleMCP] ?? []
+        for i in 0..<min(th.count, ix.count) { mid.append(CGPoint(x: (th[i].x + ix[i].x) / 2, y: (th[i].y + ix[i].y) / 2)) }
+        for i in 0..<min(a1.count, min(a2.count, a3.count)) { let x: CGFloat = a1[i].x + a2[i].x + a3[i].x; let y: CGFloat = a1[i].y + a2[i].y + a3[i].y; kn.append(CGPoint(x: x / 3, y: y / 3)) }
+        print("   shake px", mode, "index", sd(ix), "thumb", sd(th), "wrist", sd(tx[.wrist] ?? []), "mMCP", sd(a2), "iMCP", sd(a1), "mid", sd(mid), "knuckles", sd(kn), "found", a2.count)
     }
 }
