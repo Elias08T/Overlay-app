@@ -1,5 +1,6 @@
 name: lab
 on: { push: { branches: [lab] } }
+permissions: { contents: write }
 jobs:
   lab:
     runs-on: macos-latest
@@ -14,4 +15,20 @@ jobs:
           curl -sfL -o im/pointing.jpg https://storage.googleapis.com/mediapipe-assets/pointing_up.jpg || true
           curl -sfL -o im/victory.jpg https://storage.googleapis.com/mediapipe-assets/victory.jpg || true
           curl -sfL -o im/fist.jpg https://storage.googleapis.com/mediapipe-assets/fist.jpg || true
-          ls -la im; swiftc -O hands.swift -o hands && ./hands im/*.jpg
+          python3 - <<'P'
+          import json,urllib.request,urllib.parse
+          H={'User-Agent':'OverlayLab/1.0 (test of hand tracking)'}
+          i=0
+          for q in ['OK hand gesture','hand pinch fingers','hand holding pin between thumb and index finger','relaxed hand','open palm hand']:
+              u='https://commons.wikimedia.org/w/api.php?'+urllib.parse.urlencode(dict(action='query',format='json',generator='search',gsrsearch=q+' filetype:bitmap',gsrnamespace=6,gsrlimit=6,prop='imageinfo',iiprop='url',iiurlwidth=960))
+              try: r=json.load(urllib.request.urlopen(urllib.request.Request(u,headers=H)))
+              except Exception as e: print('api',e); continue
+              for p in r.get('query',{}).get('pages',{}).values():
+                  t=p['imageinfo'][0].get('thumburl')
+                  if not t: continue
+                  try: open(f'im/c{i:02d}.jpg','wb').write(urllib.request.urlopen(urllib.request.Request(t,headers=H)).read()); print(f'c{i:02d}',p['title']); i+=1
+                  except Exception as e: print(e)
+          P
+          ls im | wc -l; swiftc -O hands.swift -o hands && ./hands im/*.jpg
+      - run: |
+          cd im && git init -q -b lab-out && git add . && git -c user.name=b -c user.email=b@b commit -qm out && git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" lab-out
