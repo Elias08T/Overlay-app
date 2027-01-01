@@ -42,7 +42,7 @@ final class Panel {
     var model: M4 { M4(at: shownPos, facing: facing, up: up) }
     func up0(_ m: M4) -> V3 { V3(m.columns.1.x, m.columns.1.y, m.columns.1.z) }
     /// has a bar to hold it by
-    var barred: Bool { !isDock && parent == nil && id != "caption" && id != "banner" }
+    var barred: Bool { !isDock && parent == nil && id != "caption" && id != "banner" && id != "score" }
     var pxPerMetre: Float { px / w0 }
 
     func repaint(_ s: Settings) {

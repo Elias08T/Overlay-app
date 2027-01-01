@@ -100,7 +100,7 @@ extension Stage {
 
         let fb = Panel("filmbar", "Video bar", 0.9, 0.075, px: 1400); fb.corner = 0.037; fb.fixedShape = true; add(fb) { [weak self] p in self?.drawFilmBar(p) }
         let play = Panel("play", "Play", 0.68, 0.45, px: 1240); play.home = V2(0, 0.06); play.fixedShape = true; add(play) { [weak self] p in self?.drawPlay(p) }
-        let score = Panel("score", "Score", 0.5, 0.25, px: 900); score.fixedShape = true; score.corner = 0.05; add(score) { [weak self] p in self?.drawScore(p) }
+        let score = Panel("score", "Score", 0.5, 0.25, px: 900); score.fixedShape = true; score.corner = 0.05; score.onClose = { [weak self] in self?.stopGame() }; add(score) { [weak self] p in self?.drawScore(p) }
         let lens = Panel("lens", "Lenses", 1.0, 0.86, px: 1300); lens.home = V2(0, 0); lens.dist = 1.0; lens.corner = 0.02; lens.fixedShape = true; add(lens) { [weak self] p in self?.drawLens(p) }
 
         let notes = Panel("notes", "Notes", 0.5, 0.38, px: 1000); notes.home = V2(0, 0.06); notes.onOpen = { [weak self] in self?.typingTo = "notes" }
