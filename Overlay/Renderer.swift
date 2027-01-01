@@ -2,8 +2,9 @@ import MetalKit
 import MetalPerformanceShaders
 import simd
 
-struct EyeU { var vp = V4(0, 0, 1, 1), tanv = V4(1, 1, 1, 0), grade = V4(1, 0, 1, 0.5), cam = V4(0.5, 0.5, 0.5, 0.5), misc = V4(1, 0, 0, 0), pano = V4(6.28, 3.14, 1, 0), depth = V4(0, 0.85, 0.14, 0), mem = V4(0, 0, 0, 2.5), night = V4(0, 0, -1.4, 0), head = matrix_identity_float4x4 }
-struct QuadU { var mvp = matrix_identity_float4x4, size = V4(1, 1, 0, 0), look = V4(1, 0, 0, 0.5), tint = V4(1, 1, 1, 0.5), hover = V4(0, 0, 0, 0), uv = V4(1, 0.5, 0.5, 1), extra = V4(1, 0, 0, 0), color = V4(1, 1, 1, 0), hoverFix = V4(0.6, 0, 0, 0), hit = V4(0, 0, 0, 0), hitColor = V4(1, 1, 1, 0), eye = V4(0, 0, 1, 0), more = V4(0, 0, 0, 0.1) }
+struct EyeU { var vp = V4(0, 0, 1, 1), tanv = V4(1, 1, 1, 0), grade = V4(1, 0, 1, 0.5), cam = V4(0.5, 0.5, 0.5, 0.5), misc = V4(1, 0, 0, 0), pano = V4(6.28, 3.14, 1, 0), depth = V4(0, 0.85, 0.14, 0), mem = V4(0, 0, 0, 2.5), night = V4(0, 0, -1.4, 0), who = V4(0, 0, 0, 0), head = matrix_identity_float4x4 }
+struct QuadU { var mvp = matrix_identity_float4x4, size = V4(1, 1, 0, 0), look = V4(1, 0, 0, 0.5), tint = V4(1, 1, 1, 0.5), hover = V4(0, 0, 0, 0), uv = V4(1, 0.5, 0.5, 1), extra = V4(1, 0, 0, 0), color = V4(1, 1, 1, 0), hoverFix = V4(0.6, 0, 0, 0), hit = V4(0, 0, 0, 0), hitColor = V4(1, 1, 1, 0), eye = V4(0, 0, 1, 0), more = V4(0, 0, 0, 0.1), bend = V4(0, 0, 0, 1) }
+struct WarpU { var mid = V4(0, 0, 0, 0), lens = V4(0, 0, 0, 0), area = V4(0, 0, 0, 0) }
 struct MemU { var unhead = matrix_identity_float4x4, cam = V4(0, 0, 0, 0), mem = V4(0, 0, 0, 2.5), more = V4(1, 0, 1, 0) }
 struct MeshU { var mvp = matrix_identity_float4x4, turn = matrix_identity_float4x4, color = V4(1, 1, 1, 1), cut = V4(9, 0.0002, 1, 0) }
 struct Standing { var solid: Solid, model: M4, turn: M4, color: V4, cut: V4 }
@@ -11,7 +12,7 @@ struct Quad { var u: QuadU; var model: M4; var tex: MTLTexture? }
 
 final class Renderer {
     let device: MTLDevice, queue: MTLCommandQueue
-    private let rgb: MTLRenderPipelineState, back: MTLRenderPipelineState, quad: MTLRenderPipelineState, learn: MTLRenderPipelineState, mesh: MTLRenderPipelineState, flat: MTLDepthStencilState, deep: MTLDepthStencilState
+    private let rgb: MTLRenderPipelineState, back: MTLRenderPipelineState, quad: MTLRenderPipelineState, learn: MTLRenderPipelineState, mesh: MTLRenderPipelineState, warp: MTLRenderPipelineState, flat: MTLDepthStencilState, deep: MTLDepthStencilState
     var standing: Standing?
     private var memory: MTLTexture?, memAt = V3(0, 0, 0), memFar: Float = 2.5, memNew = true, memTurn = 0
     private var cache: CVMetalTextureCache?
@@ -20,6 +21,7 @@ final class Renderer {
     private let blank: MTLTexture, noDepth: MTLTexture
     private var real: MTLTexture?
     private var lastTime = -1.0
+    private var scene: MTLTexture?, sceneDeep: MTLTexture?
     /// real maps for the planets, their ring and the stars
     var planet: MTLTexture?, ring: MTLTexture?, sky: MTLTexture?
     var photo: MTLTexture?, photoMix: Float = 0, photoInfo = V4(6.28, 3.14, 1, 0), night: Float = 0, nightReach: Float = 0, floorY: Float = -1.4, pictureOn: Float = 0, roomLevel: Float = 1
@@ -42,8 +44,8 @@ final class Renderer {
             }
             return try? d.makeRenderPipelineState(descriptor: p)
         }
-        guard let a = pipe("fullV", "rgbF", blend: false, depth: false), let b = pipe("fullV", "backF", blend: false), let c = pipe("quadV", "quadF", blend: true), let m = pipe("fullV", "memF", blend: true, depth: false), let k = pipe("meshV", "meshF", blend: true) else { return nil }
-        rgb = a; back = b; quad = c; learn = m; mesh = k
+        guard let a = pipe("fullV", "rgbF", blend: false, depth: false), let b = pipe("fullV", "backF", blend: false), let c = pipe("quadV", "quadF", blend: true), let m = pipe("fullV", "memF", blend: true, depth: false), let k = pipe("meshV", "meshF", blend: true), let wp = pipe("fullV", "warpF", blend: false) else { return nil }
+        rgb = a; back = b; quad = c; learn = m; mesh = k; warp = wp
         let no = MTLDepthStencilDescriptor(); no.depthCompareFunction = .always; no.isDepthWriteEnabled = false
         let yes = MTLDepthStencilDescriptor(); yes.depthCompareFunction = .less; yes.isDepthWriteEnabled = true
         guard let f0 = d.makeDepthStencilState(descriptor: no), let f1 = d.makeDepthStencilState(descriptor: yes) else { return nil }
@@ -154,19 +156,42 @@ final class Renderer {
         pictureOn += (roomLevel - pictureOn) * 0.06
         guard let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable, let room, let blurred else { cb.commit(); return }
         pass.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 1)
-        guard let e = cb.makeRenderCommandEncoder(descriptor: pass) else { cb.commit(); return }
         let W = Float(view.drawableSize.width), H = Float(view.drawableSize.height), px = Float(view.contentScaleFactor)
-        eyes(e, W, H, px, split, shot, quads, s, flipped, room, blurred)
-        e.endEncoding()
+        if split, s.lensFix > 0.05 || s.fringe > 0.05 {
+            // draw a little more than you can see, then bend it to cancel out the lenses
+            let k1 = s.lensFix * 0.034, k2 = s.lensFix * 0.03, th = Renderer.halfView(s, true), r = th * max(1, W / 2 / H), g = min(1.35, 1 + k1 * r * r + k2 * r * r * r * r), sw = Int(W * g) / 2 * 2, sh = Int(H * g)
+            if scene == nil || scene!.width != sw || scene!.height != sh {
+                scene = target(sw, sh, [.renderTarget, .shaderRead])
+                let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: sw, height: sh, mipmapped: false); d.usage = .renderTarget; d.storageMode = .private; sceneDeep = device.makeTexture(descriptor: d)
+            }
+            let p = MTLRenderPassDescriptor(); p.colorAttachments[0].texture = scene; p.colorAttachments[0].loadAction = .clear; p.colorAttachments[0].storeAction = .store; p.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 1)
+            p.depthAttachment.texture = sceneDeep; p.depthAttachment.loadAction = .clear; p.depthAttachment.storeAction = .dontCare; p.depthAttachment.clearDepth = 1
+            guard let scene, let e = cb.makeRenderCommandEncoder(descriptor: p) else { cb.commit(); return }
+            eyes(e, Float(sw), Float(sh), px * g, true, shot, quads, s, flipped, room, blurred, g); e.endEncoding()
+            guard let f = cb.makeRenderCommandEncoder(descriptor: pass) else { cb.commit(); return }
+            f.setRenderPipelineState(warp); f.setDepthStencilState(flat); f.setFragmentTexture(scene, index: 0)
+            for k in [Float(-1), 1] {
+                let shift = Renderer.shift(s, k, px), x = k > 0 ? W / 2 : 0, sx = k > 0 ? Float(sw) / 2 : 0
+                var u = WarpU(); u.mid = V4(x + shift + W / 4, H / 2, sx + shift * g + Float(sw) / 4, Float(sh) / 2); u.lens = V4(k1, k2, th / (H / 2), s.fringe * 0.0035); u.area = V4(sx, sx + Float(sw) / 2, 0, 0)
+                f.setScissorRect(MTLScissorRect(x: Int(x), y: 0, width: Int(W / 2), height: Int(H)))
+                f.setFragmentBytes(&u, length: MemoryLayout<WarpU>.stride, index: 0); f.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+            }
+            f.endEncoding()
+        } else {
+            guard let e = cb.makeRenderCommandEncoder(descriptor: pass) else { cb.commit(); return }
+            eyes(e, W, H, px, split, shot, quads, s, flipped, room, blurred); e.endEncoding()
+        }
         if let want = wantView { wantView = nil; picture(of: shot, quads, s, flipped, room, blurred, cb, want) }
         cb.addCompletedHandler { _ in _ = keep.count }
         cb.present(drawable); cb.commit()
     }
 
-    private func eyes(_ e: MTLRenderCommandEncoder, _ W: Float, _ H: Float, _ px: Float, _ split: Bool, _ shot: Shot, _ quads: [Quad], _ s: Settings, _ flipped: Bool, _ room: MTLTexture, _ blurred: MTLTexture) {
+    static func halfView(_ s: Settings, _ split: Bool) -> Float { tanf((split ? 78 : 62) * .pi / 360) / (s.roomSize / 10) }
+    static func shift(_ s: Settings, _ k: Float, _ px: Float) -> Float { -k * (14 - (s.eyeGap - 3) * 4) * px }
+    private func eyes(_ e: MTLRenderCommandEncoder, _ W: Float, _ H: Float, _ px: Float, _ split: Bool, _ shot: Shot, _ quads: [Quad], _ s: Settings, _ flipped: Bool, _ room: MTLTexture, _ blurred: MTLTexture, _ grow: Float = 1) {
         for k in (split ? [Float(-1), 1] : [0]) {
-            let w = split ? W / 2 : W, x = k > 0 ? w : 0, shift = split ? -k * (14 - (s.eyeGap - 3) * 4) * px : 0
-            let th = tanf((split ? 78 : 62) * .pi / 360) / (s.roomSize / 10), tw = th * w / H, ip = k * 0.032
+            let w = split ? W / 2 : W, x = k > 0 ? w : 0, shift = split ? Renderer.shift(s, k, px) : 0
+            let th = Renderer.halfView(s, split) * grow, tw = th * w / H, ip = k * 0.032
             var u = EyeU()
             u.vp = V4(x + shift, 0, w, H)
             u.tanv = V4(tw, th, 1, ip / 2.2)
@@ -174,7 +199,7 @@ final class Renderer {
             u.cam = shot.lens
             u.misc = V4(flipped ? -1 : 1, photoMix, split ? s.edgeFade * 0.2 : 0, pictureOn)
             u.pano = photoInfo
-            u.head = shot.head
+            u.head = shot.head; u.who.x = k > 0 ? 1 : 0
             let solid = real != nil && s.solid && photoMix < 0.5 && !shot.wide
             u.depth.x = solid ? 1 : 0; u.night = V4(real != nil && !shot.wide && photoMix < 0.5 ? night : 0, nightReach, floorY, 0); u.depth.w = s.fill && memory != nil ? 1 : 0; u.mem = V4(memAt.x, memAt.y, memAt.z, memFar)
             e.setScissorRect(MTLScissorRect(x: Int(x), y: 0, width: max(1, min(Int(w), Int(W) - Int(x))), height: Int(H)))
@@ -192,10 +217,11 @@ final class Renderer {
             for q in quads {
                 var v = q.u; v.mvp = seen * q.model
                 if v.size.w == 5 || v.size.w == 8 { let p = q.model.inverse.move(shot.head.move(V3(ip, 0, 0))); v.eye = V4(p.x, p.y, p.z, 0) }
+                let slices = v.bend.x > 0.0001 ? 36 : 1; v.bend.w = Float(slices)
                 e.setVertexBytes(&v, length: MemoryLayout<QuadU>.stride, index: 1)
                 e.setFragmentBytes(&v, length: MemoryLayout<QuadU>.stride, index: 1)
                 e.setFragmentTexture(q.tex ?? blank, index: 3)
-                e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+                e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 2 * (slices + 1))
             }
             if let t = standing {
                 var v = MeshU(); v.mvp = near * (shot.head * M4(at: V3(ip, 0, 0))).inverse * t.model; v.turn = t.turn; v.color = t.color; v.cut = t.cut

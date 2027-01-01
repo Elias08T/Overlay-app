@@ -42,6 +42,9 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
     var helloAt: Double?, helloFrom = M4(at: V3(0, 0, 0)), helloArt: [Canvas] = [], tracing = false
     var setupStep = 0, practice = 0, greeted = false, afterSetup: [String] = []
     var going: Int?, planetAt = 0, say = ("", "", ""), bannerEnds: Double?, boxSince: Double?, boxDone = false, boxSize = V2(0, 0), boxFrom = V3(0, 0, 0), warned = false, dockMoves = false
+    // games, video and words
+    let game = Game(); var film3D = UserDefaults.standard.integer(forKey: "film3D"), filmStill: MTLTexture?, scrub: Double?, scrubAt = 0.0, word = ""
+    let speller = UITextChecker()
     // palm menu
     var chipAt = [V3](repeating: V3(0, 0, -1), count: 4), chipFade: Float = 0
     var arc: Canvas!, wallArt: Canvas!, orb: Canvas!
@@ -201,7 +204,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
     }
     func states() -> [WindowState] {
         let f = angles(head.forward).yaw
-        return panels.filter { $0.open && !$0.isDock && $0.parent == nil && !["fit", "guide", "banner", "setup", "center", "caption", "board"].contains($0.id) }.map { p in
+        return panels.filter { $0.open && !$0.isDock && $0.parent == nil && !["fit", "guide", "banner", "setup", "center", "caption", "board", "score", "lens", "play"].contains($0.id) }.map { p in
             let r = p.pos - head.position, a = angles(simd_normalize(r))
             return WindowState(id: p.id, x: p.wall == nil ? simd_length(r) : p.freeDist, y: 0, z: 0, yaw: wrap(a.yaw - f), pitch: a.pitch, scale: p.wall == nil ? p.scale : p.freeScale, w: p.w, h: p.h)
         }
@@ -231,7 +234,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
     }
 
     // MARK: actions you can put on a finger, the dock or your voice
-    static let actions: [(String, String, String)] = [("web", "Browser", "globe"), ("claude", "Claude", "sparkle"), ("laptop", "Laptop", "laptopcomputer"), ("notes", "Notes", "text.alignleft"), ("photo", "Photos", "photo"), ("film", "Video", "play.rectangle"), ("today", "Today", "calendar"), ("clock", "Clock", "clock"), ("places", "Places", "globe.americas"), ("keys", "Keyboard", "keyboard"), ("fit", "Settings", "slider.horizontal.3"), ("planet", "Planet", "circle.dashed.inset.filled"), ("hide", "Hide all", "eye.slash"), ("center", "Recenter", "scope"), ("lens", "Walk or wide", "camera.aperture"), ("talk", "Talk", "mic"), ("show", "Show Claude", "viewfinder"), ("around", "Photo 360", "pano"), ("lay1", "Layout 1", "1.square"), ("lay2", "Layout 2", "2.square"), ("zoom", "Zoom", "plus.magnifyingglass"), ("model", "3D print", "cube"), ("captions", "Captions", "captions.bubble"), ("all", "See all", "rectangle.3.group"), ("rest", "Hands off", "hand.raised.slash"), ("portal", "Portal", "circle.hexagongrid"), ("cinema", "Cinema", "popcorn"), ("board", "Write", "pencil.and.scribble"), ("fix", "Fix my screen", "arrow.counterclockwise"), ("controls", "Controls", "switch.2"), ("none", "Nothing", "minus")]
+    static let actions: [(String, String, String)] = [("web", "Browser", "globe"), ("claude", "Claude", "sparkle"), ("laptop", "Laptop", "laptopcomputer"), ("notes", "Notes", "text.alignleft"), ("photo", "Photos", "photo"), ("film", "Video", "play.rectangle"), ("play", "Play", "gamecontroller"), ("today", "Today", "calendar"), ("clock", "Clock", "clock"), ("places", "Places", "globe.americas"), ("keys", "Keyboard", "keyboard"), ("fit", "Settings", "slider.horizontal.3"), ("planet", "Planet", "circle.dashed.inset.filled"), ("hide", "Hide all", "eye.slash"), ("center", "Recenter", "scope"), ("lens", "Walk or wide", "camera.aperture"), ("talk", "Talk", "mic"), ("show", "Show Claude", "viewfinder"), ("around", "Photo 360", "pano"), ("lay1", "Layout 1", "1.square"), ("lay2", "Layout 2", "2.square"), ("zoom", "Zoom", "plus.magnifyingglass"), ("model", "3D print", "cube"), ("captions", "Captions", "captions.bubble"), ("all", "See all", "rectangle.3.group"), ("rest", "Hands off", "hand.raised.slash"), ("portal", "Portal", "circle.hexagongrid"), ("cinema", "Cinema", "popcorn"), ("board", "Write", "pencil.and.scribble"), ("fix", "Fix my screen", "arrow.counterclockwise"), ("controls", "Controls", "switch.2"), ("none", "Nothing", "minus")]
     func act(_ a: String) {
         switch a {
         case "hide": hideAll()
@@ -278,6 +281,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
 
     // MARK: typing
     func type(_ t: String) {
+        if t.count == 1, let c = t.first, c.isLetter || c == "'" { word += t } else { word = "" }
         switch typingTo {
         case "web" where by["web"]!.open: browser.type(t)
         case "claude" where by["claude"]!.open: claude.type(t)
@@ -289,6 +293,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
         }
     }
     func erase() {
+        word = String(word.dropLast())
         switch typingTo {
         case "web" where by["web"]!.open: browser.erase()
         case "claude" where by["claude"]!.open: claude.erase()
@@ -298,6 +303,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
         }
     }
     func enterKey() {
+        word = ""
         switch typingTo {
         case "web" where by["web"]!.open: browser.enter()
         case "claude" where by["claude"]!.open: claude.enter()
@@ -416,6 +422,9 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
     private func useVideo(_ u: URL) {
         let i = AVPlayerItem(url: u), o = AVPlayerItemVideoOutput(pixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferMetalCompatibilityKey as String: true])
         i.add(o); playerOut = o; player.replaceCurrentItem(with: i); player.actionAtItemEnd = .none
+        // a new video starts at the beginning, the same one carries on where you stopped
+        let n = (try? FileManager.default.attributesOfItem(atPath: u.path)[.size] as? Int) ?? 0
+        if n != 0, n == UserDefaults.standard.integer(forKey: "filmSize") { let t = UserDefaults.standard.double(forKey: "filmAt"); if t > 5 { player.seek(to: CMTime(seconds: t - 3, preferredTimescale: 600)) } } else { UserDefaults.standard.set(n, forKey: "filmSize"); UserDefaults.standard.set(0.0, forKey: "filmAt") }
         _ = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: i, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.player.seek(to: .zero) } }
     }
     /// a true 360 picture fills everything, a panorama wraps as far as it really saw, and a normal photo is mirrored on around you
@@ -504,7 +513,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
         if helloAt == nil, !set.airZoom || handsOff || !drawing(now) { for h in hands { handle(h, now, dt) } }
         bothPalms(now); checkSum(now); loadSpace(); captionFollows(now); lay(now, dt)
         if helloAt == nil { readPad(now, dt) }
-        nightTurn(dt)
+        runGame(now, dt); nightTurn(dt)
         gfx.photoMix += ((around ? 1 : 0) - gfx.photoMix) * min(1, dt * 5)
         if by["web"]!.open { browser.copy(now: now) }; if by["claude"]!.open { claude.copy(now: now) }
         pullVideo()
@@ -526,12 +535,13 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
         if now - day.asked > 60 { day.asked = now; if let e = day.soon() { banner("calendar", e.0, e.1) } }
         let b = UIDevice.current.batteryLevel; if b > 0, b <= 0.2, !warned { warned = true; banner("battery.25", "Battery \(Int(b * 100))%", "Good time for a break.") } else if b > 0.3 { warned = false }
         if let t = bannerEnds, now > t { bannerEnds = nil; by["banner"]?.open = false }
+        if by["film"]!.open { if now - scrubAt > 0.8 { scrub = nil }; redraw("filmbar"); keepPlace() }; if by["play"]!.open { redraw("play") }
         redraw("clock"); if by["center"]!.open, Int(Date().timeIntervalSince1970) % 60 < 2 { redraw("center") }; if setupStep == 2 { redraw("setup") }; if by["fit"]!.open, page == 2 { redraw("fit") }
     }
     private func pullVideo() {
         guard by["film"]!.open, let o = playerOut else { return }
         let t = o.itemTime(forHostTime: CACurrentMediaTime())
-        if o.hasNewPixelBuffer(forItemTime: t), let p = o.copyPixelBuffer(forItemTime: t, itemTimeForDisplay: nil) { playerTex = gfx.texture(from: p); by["film"]?.mediaAspect = Float(CVPixelBufferGetWidth(p)) / Float(CVPixelBufferGetHeight(p)) }
+        if o.hasNewPixelBuffer(forItemTime: t), let p = o.copyPixelBuffer(forItemTime: t, itemTimeForDisplay: nil) { playerTex = gfx.texture(from: p); by["film"]?.mediaAspect = filmShape(Float(CVPixelBufferGetWidth(p)) / Float(CVPixelBufferGetHeight(p))) }
     }
     // MARK: dark rooms
     /// when the room is dark the light starts at your feet and spreads out. It fades away when the real lights come on.
@@ -619,10 +629,8 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
     private func look(_ d: V3) -> Spot? {
         var best: Spot?
         for p in panels where p.open || (p.isDock && p.fade > 0.5) {
-            let m = p.model, n = V3(m.columns.2.x, m.columns.2.y, m.columns.2.z), den = simd_dot(n, d); if den > -0.05 { continue }
-            let t = simd_dot(p.shownPos - head.position, n) / den; if t < 0.1 || (best != nil && t > best!.dist) { continue }
-            let q = head.position + d * t - p.shownPos, k = sizeOf(p)
-            let l = V2(simd_dot(q, V3(m.columns.0.x, m.columns.0.y, m.columns.0.z)), simd_dot(q, V3(m.columns.1.x, m.columns.1.y, m.columns.1.z))) / k
+            guard let (l, t) = land(d, p), t > 0.1, best == nil || t < best!.dist else { continue }
+            let k = sizeOf(p)
             var part: Part?
             // a 3D file can be any size, so its handles are measured in the room, not in the window
             let g: Float = p.id == "model" ? k : 1, r = l * g, pw = p.w * g, ph = p.h * g, by = -ph / 2 - 0.036
@@ -666,6 +674,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
             h.pinched = true
             // what was lit just before your fingers closed
             if h !== pad, let was = h.trail.last(where: { now - $0.0 > (quickKeys ? 0.03 : 0.06) }) ?? h.trail.first, was.1 == nil || was.1!.panel.open || was.1!.panel.isDock { s = was.1; hit = was.2 }
+            if s == nil, catchStar(h.aim) { h.freeAt = now + 0.05 }
             if let s {
                 let a = angles(h.aim), rel = s.panel.pos - head.position, pa = angles(simd_normalize(rel)), p = s.panel
                 h.drag = Hand.Drag(panel: p, part: s.part, local: s.u, yaw0: a.yaw, pitch0: a.pitch, yaw: a.yaw, pitch: a.pitch, offYaw: wrap(pa.yaw - a.yaw), offPitch: pa.pitch - a.pitch, size0: h.size, dist0: simd_length(rel), scale0: p.scale, since: now, hit: hit)
@@ -762,10 +771,21 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
         d.yaw = a.yaw; d.pitch = a.pitch; h.drag = d
     }
     /// where a direction lands on one window's plane, even past its edges
-    func look(_ d: V3, on p: Panel) -> V2? {
-        let m = p.model, n = V3(m.columns.2.x, m.columns.2.y, m.columns.2.z), den = simd_dot(n, d); if den > -0.05 { return nil }
-        let q = head.position + d * (simd_dot(p.shownPos - head.position, n) / den) - p.shownPos
-        return V2(simd_dot(q, V3(m.columns.0.x, m.columns.0.y, m.columns.0.z)), simd_dot(q, V3(m.columns.1.x, m.columns.1.y, m.columns.1.z))) / sizeOf(p)
+    func look(_ d: V3, on p: Panel) -> V2? { land(d, p)?.0 }
+    /// how curved a window is, as 1 over its radius. At 10 every part of it is the same distance from you
+    func curveOf(_ p: Panel) -> Float {
+        let q = p.parent ?? p; guard q.canCurve, q.wall == nil, set.curve > 0.2 else { return 0 }
+        return set.curve / 10 / max(0.5, simd_length(q.facing - q.shownPos))
+    }
+    /// where a look lands on a window, flat or curved, and how far away that is
+    func land(_ d: V3, _ p: Panel) -> (V2, Float)? {
+        let m = p.model, X = V3(m.columns.0.x, m.columns.0.y, m.columns.0.z), Y = V3(m.columns.1.x, m.columns.1.y, m.columns.1.z), Z = V3(m.columns.2.x, m.columns.2.y, m.columns.2.z)
+        let o = head.position - p.shownPos, den = simd_dot(Z, d), k = sizeOf(p), c = curveOf(p)
+        if c < 0.001 { if den > -0.05 { return nil }; let t = -simd_dot(o, Z) / den, q = o + d * t; return (V2(simd_dot(q, X), simd_dot(q, Y)) / k, t) }
+        let r = 1 / c, ox = simd_dot(o, X), oz = simd_dot(o, Z) - r, dx = simd_dot(d, X), a = dx * dx + den * den, b = ox * dx + oz * den, h = b * b - a * (ox * ox + oz * oz - r * r)
+        guard h > 0, a > 1e-5 else { return nil }
+        let t = (-b + h.squareRoot()) / a, x = ox + t * dx, z = oz + t * den; guard z < 0 else { return nil }
+        return (V2(atan2f(x, -z) * r, simd_dot(o, Y) + t * simd_dot(d, Y)) / k, t)
     }
 
     // MARK: putting it on screen
@@ -777,7 +797,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
         if dockMoves { let k = min(1, dt * 4); dock.home.x = wrap(dock.home.x + off * k); dockAt += (head.position - dockAt) * k; if abs(off) < 0.03, simd_length(head.position - dockAt) < 0.02 { dockMoves = false } }
         dock.pos = dockAt + direction(dock.home.x, -0.6 + set.dockHeight * 0.028 + (split ? 0 : 0.12)) * 1.22; dock.facing = dockAt; if simd_length(dock.shownPos - dock.pos) > 0.6 { dock.shownPos = dock.pos }
         if f.pitch < -0.2 || dock.hot { dockLow = now }
-        dockOn = helloAt == nil && by["setup"]?.open != true && !handsOff && (set.dock == 0 || (set.dock == 1 && now - dockLow < 0.8))
+        dockOn = helloAt == nil && game.part == .off && by["setup"]?.open != true && !handsOff && (set.dock == 0 || (set.dock == 1 && now - dockLow < 0.8))
         let now3 = panels.contains { $0.wall != nil } ? camera.walls() : []
         let held = Swift.Set((hands + [pad]).compactMap { $0.drag?.part == .bar ? $0.drag!.panel.id : nil })
         for p in panels where p.parent == nil {
@@ -806,7 +826,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
         if !split, !sheet.isHidden { gfx.standing = nil; return out }   // the start screen stays clean
         let glass = Palette.at(set.glassColor).simd, dark = 0.06 + set.glassDark * 0.09, rim = set.rim / 5
         func base(_ p: Panel) -> QuadU {
-            var u = QuadU(); u.look = V4(p.fade, p.hot && !p.isMedia ? 1 : 0, 0, set.glassBlur / 10); u.tint = V4(glass.x, glass.y, glass.z, dark); if p.id == "center" { u.tint = V4(0.8, 0.84, 0.92, 0.5); u.look.w = 0.8 }; u.extra = V4(rim, 0, 0, Float(now.truncatingRemainder(dividingBy: 1000))); u.hoverFix = V4(set.bend / 10, p.isDock || p.parent != nil || ["banner", "center", "caption", "setup", "keys"].contains(p.id) ? 0 : 1, 0, 0); return u
+            var u = QuadU(); u.look = V4(p.fade, p.hot && !p.isMedia ? 1 : 0, 0, set.glassBlur / 10); u.tint = V4(glass.x, glass.y, glass.z, dark); if p.id == "center" { u.tint = V4(0.8, 0.84, 0.92, 0.5); u.look.w = 0.8 }; u.extra = V4(rim, 0, 0, Float(now.truncatingRemainder(dividingBy: 1000))); u.bend.x = curveOf(p) * sizeOf(p); u.hoverFix = V4(set.bend / 10, p.isDock || p.parent != nil || ["banner", "center", "caption", "setup", "keys"].contains(p.id) ? 0 : 1, 0, 0); return u
         }
         let shown = panels.filter { $0.fade > 0.01 }.sorted { simd_length($0.shownPos - head.position) > simd_length($1.shownPos - head.position) }
         for p in shown {
@@ -817,7 +837,8 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
                 u.size = V4(p.w, p.h, 0, 5); space(&u, p, now); u.more.w = p.w * (Stage.planets[planetAt].4 ? 0.205 : 0.44)
                 out.append(Quad(u: u, model: m, tex: nil))
             } else {
-                var sh = u; sh.size = V4(p.w + 0.3, p.h + 0.3, 0, 2); sh.extra.x = set.shadow; out.append(Quad(u: sh, model: part(0, -0.018, -0.012), tex: nil))
+                let shine = set.glow > 0.1 && p.canCurve && p.isMedia && (p.id == "film" || cinemaOn && p.id == cinemaId) ? media(p) : nil, edge: Float = shine != nil ? 1.1 : 0.3
+                var sh = u; sh.size = V4(p.w + edge, p.h + edge, 0, 2); sh.extra.x = set.shadow; sh.hover = V4(edge, 0, 0, 0); sh.bend.z = shine != nil ? set.glow * (cinemaOn ? 0.16 : 0.09) : 0; out.append(Quad(u: sh, model: part(0, shine != nil ? 0 : -0.018, -0.012), tex: shine))
                 u.size = V4(p.w, p.h, p.corner * (0.25 + set.round * 0.15), p.isMedia ? 1 : 0)
                 if p.id == "model" { if solid == nil { var u2 = u; u2.size = V4(p.w, p.h, 0.02, 0); u2.look.z = p.canvas?.texture != nil ? 1 : 0; out.append(Quad(u: u2, model: m, tex: p.canvas?.texture)) }; bars(p, m * M4(scale: 1 / max(0.01, k)), front, base, &out, k); rest(p); continue }
                 if p.id == "portal" {
@@ -834,7 +855,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
                 }
                 var t: MTLTexture? = p.canvas?.texture
                 if p.isMedia, p.id == "laptop" || p.id == "film" || p.id == "web" || p.id == "claude" { t = media(p) ?? t; u.uv = V4(p.zoom, p.pan.x, p.pan.y, p.mediaAspect) }
-                u.look.z = t != nil && front ? 1 : 0
+                u.look.z = t != nil && front ? 1 : 0; if p.id == "film" { u.bend.y = Float(film3D) }
                 if let c = p.canvas, c.width > 0 {
                     let r = p.hoverRect, q = CGFloat(p.w) / CGFloat(c.width)
                     u.hover = V4(Float(r.midX * q) - p.w / 2, Float(r.midY * q) - p.h / 2, Float(r.width * q), Float(r.height * q)); u.extra.y = p.hoverGlow
@@ -850,7 +871,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
             let turn = M4(yaw: p.spin), b = Palette.at(set.accentColor)
             gfx.standing = Standing(solid: s, model: M4(at: p.shownPos) * turn * M4(scale: sizeOf(p)), turn: turn, color: V4(b.r, b.g, b.b, 1), cut: V4(s.size.y * (slice - 0.5) + 0.0001, 0.0002, p.fade, 0))
         }
-        trace(&out, now); hello(&out, now); palms(&out, now); box(&out, now)
+        drawGame(&out, now); trace(&out, now); hello(&out, now); palms(&out, now); box(&out, now)
         let pc = Palette.at(set.pointerColor)
         for h in hands + [pad] where h.visible {
             var u = QuadU(); h.small += ((h.litRect != nil ? 0.62 : 1) - h.small) * 0.25; let z = 0.036 * h.at * (0.5 + set.pointerSize * 0.13) * h.small; u.size = V4(z, z, 0, 3); u.extra.z = Float(set.pointerStyle); u.color = V4(pc.r, pc.g, pc.b, h.press); u.look.x = h.show
@@ -860,22 +881,23 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
     }
     private func rest(_ p: Panel) { p.hot = false; p.barHot = false; p.cornerHot = false; p.closeHot = false; p.wallHot = false; p.hover = nil }
     /// the bar, the close button and the corner handle under a window
-    private func bars(_ p: Panel, _ m: M4, _ front: Bool, _ base: (Panel) -> QuadU, _ out: inout [Quad], _ grow: Float = 1) {
+    private func bars(_ p: Panel, _ m: M4, _ front: Bool, _ plain: (Panel) -> QuadU, _ out: inout [Quad], _ grow: Float = 1) {
         func part(_ x: Float, _ y: Float, _ z: Float) -> M4 { m * M4(at: V3(x, y, z)) }
         guard p.barred, front else { return }
-        let y = -p.h * grow / 2 - 0.036
+        let y = -p.h * grow / 2 - 0.036, c = curveOf(p) * sizeOf(p)
+        func base(_ q: Panel) -> QuadU { var u = plain(q); u.bend.x = 0; return u }
         var b = base(p); let bw: Float = p.barHot ? 0.128 : 0.11; b.size = V4(bw, p.barHot ? 0.0078 : 0.006, 0.004, 0); b.look = V4(p.fade * (p.barHot ? 1 : 0.35 + 0.45 * p.closeGlow), p.barHot ? 9 : 6, 0, 1); b.hoverFix.y = 0; out.append(Quad(u: b, model: part(0, y, 0.004), tex: nil))
         func small(_ x: Float, _ art: Canvas, _ hot: Bool) { var c = base(p); let z: Float = hot ? 0.033 : 0.028; c.size = V4(z, z, z / 2, 0); c.look = V4(p.fade * (hot ? 1 : p.closeGlow), hot ? 4 : 1, 1, 1); c.hoverFix.y = 0; out.append(Quad(u: c, model: part(x, y, 0.004), tex: art.texture)) }
         if p.id != "setup" { small(-0.1, arc, p.closeHot) }
         if canWall(p) { small(0.1, wallArt, p.wallHot || p.wall != nil) }
-        if p.cornerGlow > 0.02, p.id != "keys" || p.cornerHot, p.id != "center", p.id != "setup" { var a = base(p); a.size = V4(0.05, 0.05, 0, 6); a.look.x = p.fade * p.cornerGlow; out.append(Quad(u: a, model: part(p.w * grow / 2 - 0.016, -p.h * grow / 2 + 0.016, 0.006), tex: nil)) }
+        if p.cornerGlow > 0.02, p.id != "keys" || p.cornerHot, p.id != "center", p.id != "setup" { var a = base(p); a.size = V4(0.05, 0.05, 0, 6); a.look.x = p.fade * p.cornerGlow; let x = p.w * grow / 2 - 0.016, t = x * c; out.append(Quad(u: a, model: c > 0.001 ? part(sinf(t) / c, -p.h * grow / 2 + 0.016, (1 - cosf(t)) / c + 0.006) * M4(yaw: -t) : part(x, -p.h * grow / 2 + 0.016, 0.006), tex: nil)) }
     }
     private func media(_ p: Panel) -> MTLTexture? {
         switch p.id {
         case "web": p.mediaAspect = Float(Browser.size.width / Browser.size.height); return browser.texture
         case "claude": p.mediaAspect = Float(Browser.size.width / Browser.size.height); return claude.texture
         case "laptop": p.mediaAspect = laptop.aspect; p.zoom = set.laptopZoom / 10; return laptop.connected ? laptop.texture : p.canvas?.texture
-        case "film": return playerTex?.0
+        case "film": return filmStill ?? playerTex?.0
         default: return p.canvas?.texture
         }
     }
@@ -908,7 +930,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
 
 /// Small sounds, made on the spot.
 final class Ticks {
-    enum Kind { case press, open, close, big, alarm, hello }
+    enum Kind { case press, open, close, big, alarm, hello, note(Int) }
     private let engine = AVAudioEngine(), node = AVAudioPlayerNode(), format = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1)!
     private var made: [String: AVAudioPCMBuffer] = [:], started = false
     private func start() {
@@ -919,12 +941,13 @@ final class Ticks {
     }
     func play(_ k: Kind, volume: Float) {
         if volume < 0.02 { return }; start(); guard engine.isRunning else { return }
-        let (f, l, v0): (Double, Double, Float) = { switch k { case .press: return (1900, 0.05, 0.1); case .open: return (1250, 0.09, 0.1); case .close: return (820, 0.09, 0.1); case .big: return (620, 0.2, 0.18); case .alarm: return (1400, 0.25, 0.5); case .hello: return (440, 2.4, 0.16) } }()
+        let (f, l, v0): (Double, Double, Float) = { switch k { case .press: return (1900, 0.05, 0.1); case .open: return (1250, 0.09, 0.1); case .close: return (820, 0.09, 0.1); case .big: return (620, 0.2, 0.18); case .alarm: return (1400, 0.25, 0.5); case .hello: return (440, 2.4, 0.16); case .note(let n): return (523.25 * pow(2, [0.0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24][min(10, max(0, n - 1))] / 12), 0.5, 0.2) } }()
         let key = "\(k)"
         if made[key] == nil, let b = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(l * 44100)) {
             b.frameLength = b.frameCapacity; var ph = 0.0
             for i in 0..<Int(b.frameLength) { let t = Double(i) / 44100
-                if k == .hello { var v = 0.0; for (j, n) in [1.0, 1.5, 2.0, 2.5].enumerated() { let s = t - Double(j) * 0.16; if s > 0 { v += sin(2 * .pi * f * n * s) * exp(-s * 2.2) * min(1, s * 30) / (1 + Double(j) * 0.5) } }; b.floatChannelData![0][i] = Float(v) * v0; continue }
+                if case .hello = k { var v = 0.0; for (j, n) in [1.0, 1.5, 2.0, 2.5].enumerated() { let s = t - Double(j) * 0.16; if s > 0 { v += sin(2 * .pi * f * n * s) * exp(-s * 2.2) * min(1, s * 30) / (1 + Double(j) * 0.5) } }; b.floatChannelData![0][i] = Float(v) * v0; continue }
+                if case .note = k { b.floatChannelData![0][i] = Float((sin(2 * .pi * f * t) + 0.35 * sin(4 * .pi * f * t)) * exp(-t * 9) * min(1, t * 400)) * v0; continue }
                 ph += 2 * .pi * f * pow(0.5, t / l) / 44100; b.floatChannelData![0][i] = Float(sin(ph) * exp(-t * 5 / l)) * v0 }
             made[key] = b
         }

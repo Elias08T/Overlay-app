@@ -95,15 +95,20 @@ extension Stage {
         }
         let film = Panel("film", "Video", 0.98, 0.55, px: 1000); film.home = V2(0, 0.06); film.dist = 1.45; film.corner = 0.016; film.isMedia = true
         add(film) { [weak self] p in p.text(self?.playerOut == nil ? "No video yet" : "Loading", p.w / 2, p.h * 0.45, 46, .medium, align: 1); p.text("Add one from the start screen.", p.w / 2, p.h * 0.55, 30, .regular, p.soft, align: 1) }
-        film.onOpen = { [weak self] in self?.player.play() }; film.onClose = { [weak self] in self?.player.pause() }
+        film.fixedShape = true; film.onOpen = { [weak self] in self?.player.play(); self?.show("filmbar", true) }; film.onClose = { [weak self] in self?.keepPlace(); self?.player.pause(); self?.show("filmbar", false) }
         film.onTap = { [weak self] _ in guard let q = self?.player else { return }; q.rate > 0 ? q.pause() : q.play() }
+
+        let fb = Panel("filmbar", "Video bar", 0.9, 0.075, px: 1400); fb.corner = 0.037; fb.fixedShape = true; add(fb) { [weak self] p in self?.drawFilmBar(p) }
+        let play = Panel("play", "Play", 0.68, 0.45, px: 1240); play.home = V2(0, 0.06); play.fixedShape = true; add(play) { [weak self] p in self?.drawPlay(p) }
+        let score = Panel("score", "Score", 0.5, 0.25, px: 900); score.fixedShape = true; score.corner = 0.05; add(score) { [weak self] p in self?.drawScore(p) }
+        let lens = Panel("lens", "Lenses", 1.0, 0.86, px: 1300); lens.home = V2(0, 0); lens.dist = 1.0; lens.corner = 0.02; lens.fixedShape = true; add(lens) { [weak self] p in self?.drawLens(p) }
 
         let notes = Panel("notes", "Notes", 0.5, 0.38, px: 1000); notes.home = V2(0, 0.06); notes.onOpen = { [weak self] in self?.typingTo = "notes" }
         add(notes) { [weak self] p in self?.drawNotes(p) }; notes.onTap = { [weak self] _ in self?.typingTo = "notes"; self?.redraw("keys") }
         let photo = Panel("photo", "Photos", 0.56, 0.44, px: 1100); photo.home = V2(0, 0.06); add(photo) { [weak self] p in self?.drawPhotos(p) }
         let clock = Panel("clock", "Clock", 0.36, 0.27, px: 800); clock.home = V2(0.26, 0.08); add(clock) { [weak self] p in self?.drawClock(p) }
         let planet = Panel("planet", "Planet", 0.34, 0.34); planet.isPlanet = true; planet.fixedShape = true; planet.home = V2(-0.22, 0.03); planet.dist = 1.0; add(planet); planet.onTap = { [weak self] _ in self?.nextPlanet() }
-        let keys = Panel("keys", "Keyboard", 0.76, 0.3, px: 1500); keys.home = V2(0, -0.26); keys.dist = 0.95; keys.corner = 0.03; keys.fastPress = true
+        let keys = Panel("keys", "Keyboard", 0.76, 0.345, px: 1500); keys.home = V2(0, -0.26); keys.dist = 0.95; keys.corner = 0.03; keys.fastPress = true
         // opens right under what you're typing into
         keys.onOpen = { [weak self] in
             guard let self, let k = self.by["keys"], let t = self.by[self.typingTo == "webbar" ? "web" : self.typingTo], t.open, t.wall == nil, simd_length(t.pos - self.head.position) < 2.5 else { return }
@@ -115,11 +120,11 @@ extension Stage {
         let guide = Panel("guide", "Your hands", 0.54, 0.44, px: 1080); guide.home = V2(0, 0.08); guide.fixedShape = true; add(guide) { [weak self] p in self?.drawGuide(p) }
         let dock = Panel("dock", "Dock", 1.0, 0.1, px: 1800); dock.isDock = true; dock.corner = 0.05; dock.fixedShape = true; add(dock) { [weak self] p in self?.drawDock(p) }
         dock.repaint(set)
-        for (c, p) in [("webbar", "web"), ("claudebar", "claude"), ("modelbar", "model"), ("boardbar", "board")] { by[c]!.parent = by[p] }
+        for (c, p) in [("webbar", "web"), ("claudebar", "claude"), ("modelbar", "model"), ("filmbar", "film"), ("boardbar", "board")] { by[c]!.parent = by[p] }
     }
 
     private func drawDock(_ p: Pen) {
-        let items = Stage.actions.prefix(11), s = p.w / CGFloat(items.count)
+        let items = Stage.actions.prefix(12), s = p.w / CGFloat(items.count)
         for (i, a) in items.enumerated() {
             let x = (CGFloat(i) + 0.5) * s, on = by[a.0]?.open == true
             p.symbol(a.2, x, p.h * 0.37, 50, on ? p.accent : p.ink)
@@ -195,12 +200,12 @@ extension Stage {
         p.button(CGRect(x: p.w / 2 + 210 * z, y: y, width: 130 * z, height: 100 * z), "", size: 36 * z, symbol: "plus") { [weak self] in guard let self else { return }; self.timerLength = min(7200, self.timerLength + 60) }
     }
     private func drawKeys(_ p: Pen) {
-        let g: CGFloat = 14, kh = (p.h - 60 - 3 * g) / 4, kw = (p.w - 60 - 9 * g) / 10, rows = symbols ? ["1234567890", "-/:;()$&@\"", ".,?!'+=#"] : ["qwertyuiop", "asdfghjkl", "zxcvbnm"], fs = min(54, kh * 0.46)
+        let g: CGFloat = 14, top: CGFloat = 112, kh = (p.h - top - 30 - 3 * g) / 4, kw = (p.w - 60 - 9 * g) / 10, rows = symbols ? ["1234567890", "-/:;()$&@\"", ".,?!'+=#"] : ["qwertyuiop", "asdfghjkl", "zxcvbnm"], fs = min(54, kh * 0.46)
         for (i, r) in rows.enumerated() {
             let n = CGFloat(r.count), x0 = (p.w - (n * kw + (n - 1) * g)) / 2
-            for (j, c) in r.enumerated() { let t = caps && !symbols ? String(c).uppercased() : String(c); p.button(CGRect(x: x0 + CGFloat(j) * (kw + g), y: 30 + CGFloat(i) * (kh + g), width: kw, height: kh), t, size: fs, radius: 24) { [weak self] in self?.type(t) } }
+            for (j, c) in r.enumerated() { let t = caps && !symbols ? String(c).uppercased() : String(c); p.button(CGRect(x: x0 + CGFloat(j) * (kw + g), y: top + CGFloat(i) * (kh + g), width: kw, height: kh), t, size: fs, radius: 24) { [weak self] in self?.type(t) } }
         }
-        let y3 = 30 + 2 * (kh + g), y4 = 30 + 3 * (kh + g), s = fs * 0.72
+        let y3 = top + 2 * (kh + g), y4 = top + 3 * (kh + g), s = fs * 0.72
         if !symbols { p.button(CGRect(x: 30, y: y3, width: kw * 1.25, height: kh), "", on: caps, size: s, symbol: "shift", radius: 24) { [weak self] in self?.caps.toggle() } }
         p.button(CGRect(x: p.w - 30 - kw * 1.25, y: y3, width: kw * 1.25, height: kh), "", size: s, symbol: "delete.left", repeats: true, radius: 24) { [weak self] in self?.erase() }
         p.button(CGRect(x: 30, y: y4, width: kw * 1.4, height: kh), symbols ? "abc" : "123", size: s, radius: 24) { [weak self] in self?.symbols.toggle() }
@@ -210,6 +215,7 @@ extension Stage {
         p.button(CGRect(x: 30 + kw * 4 + g * 3, y: y4, width: p.w - 60 - kw * 7 - g * 5, height: kh), "space", size: s, radius: 24) { [weak self] in self?.type(" ") }
         p.button(CGRect(x: p.w - 30 - kw * 3 - g, y: y4, width: kw * 1.7, height: kh), "return", size: s, radius: 24) { [weak self] in self?.enterKey() }
         p.button(CGRect(x: p.w - 30 - kw * 1.3, y: y4, width: kw * 1.3, height: kh), "", size: s, symbol: "keyboard.chevron.compact.down", radius: 24) { [weak self] in self?.show("keys", false) }
+        drawWords(p, top - 36)
     }
     private func drawGuide(_ p: Pen) {
         p.text("Your hands", 60, 88, 52, .light)
@@ -272,9 +278,10 @@ extension Stage {
             p.text("Seated shows more at once, but windows turn with you instead of staying put.", L, y + 64, 28, .regular, p.soft)
             p.text("\(camera.note). Drawing \(Int(fps)) fps, hands \(Int(handLag * 1000)) ms", L, y + 124, 28, .regular, p.soft)
         case 3:
-            slide("Eye spacing", \.eyeGap, 0, 8); slide("Room size", \.roomSize, 7, 14, 0.5); slide("Dock height", \.dockHeight, 0, 10); choose("Dock", \.dock, ["Always", "Look down", "Off"])
+            slide("Eye spacing", \.eyeGap, 0, 8); slide("World size", \.roomSize, 7, 14, 0.5); slide("Curved screens", \.curve, 0, 10); slide("Screen glow", \.glow, 0, 10); slide("Dock height", \.dockHeight, 0, 10); choose("Dock", \.dock, ["Always", "Look down", "Off"])
             p.text("Seeing double? Change eye spacing one step at a time.", L, y + 24, 30, .regular, p.soft)
-            p.text("Room size changes how big the world looks. 10 is true to life.", L, y + 68, 30, .regular, p.soft)
+            p.text("World size changes how big everything looks. 10 is true to life.", L, y + 68, 30, .regular, p.soft)
+            p.button(CGRect(x: 60, y: y + 120, width: 620, height: 84), "Match your viewer's lenses", on: true, size: 32) { [weak self] in self?.show("fit", false); self?.show("lens", true) }
         case 4:
             choose("Aim with", \.aim, ["Fingertips", "Looking", "Trackpad"]); if set.aim == 2 { slide("Dot speed", \.dotSpeed, 1, 10) }
             slide("Easier pinch", \.easyPinch, 0, 10); choose("Pointer", \.pointerStyle, ["Dot", "Ring", "Cross", "Glow"]); slide("Pointer size", \.pointerSize, 1, 24); yes("Hold still to press", \.holdStill); yes("Lines over my hand", \.outline)

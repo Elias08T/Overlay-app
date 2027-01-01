@@ -104,7 +104,7 @@ extension Stage {
             let y: CGFloat = 268; p.accent.setStroke(); for r in [70, 40] as [CGFloat] { let o = UIBezierPath(ovalIn: CGRect(x: mid - r, y: y - r, width: r * 2, height: r * 2)); o.lineWidth = 4; o.stroke() }; p.dot(mid, y, 10, p.ink)
             p.text("Change this until you see one circle, not two.", mid, 388, 36, .medium, align: 1)
             dial(440, "Eye spacing", \.eyeGap, 0, 8, "Closer", "Wider"); dial(548, "World size", \.roomSize, 7, 14, "Smaller", "Bigger")
-            say("If it's blurry, move the lenses on your viewer.", 678); back(); next()
+            say("Blurry? Move the lenses on your viewer. Bent lines? Settings, Comfort, Match your lenses.", 678); back(); next()
         case 2:
             let n = camera.walls().count
             p.text("Turn slowly and look at each wall.", L, 230, 42, .medium); p.text(camera.lensNow == .wide ? "Walls need the Walk lens." : n == 0 ? "Looking for walls" : n == 1 ? "Found 1 wall or ceiling" : "Found \(n) walls and ceilings", L, 320, 46, .medium, p.accent)
