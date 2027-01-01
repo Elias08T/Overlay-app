@@ -3,15 +3,16 @@ on: { push: { branches: [try] } }
 permissions: { contents: write }
 jobs:
   try:
-    runs-on: macos-15
-    timeout-minutes: 30
+    strategy: { fail-fast: false, matrix: { os: [macos-15, macos-14, macos-26, macos-15-intel] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - run: |
           brew install xcodegen >/dev/null 2>&1; xcodebuild -downloadComponent MetalToolchain >/dev/null 2>&1 || true
           sed -i '' 's/UIRequiredDeviceCapabilities: \[arkit, metal\]/UIRequiredDeviceCapabilities: [metal]/' project.yml
           xcodegen generate
-          xcodebuild -project Overlay.xcodeproj -scheme Overlay -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' ARCHS=arm64 -derivedDataPath out CODE_SIGNING_ALLOWED=NO build > build.log 2>&1 || true
+          xcodebuild -project Overlay.xcodeproj -scheme Overlay -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' ARCHS=$(uname -m) -derivedDataPath out CODE_SIGNING_ALLOWED=NO build > build.log 2>&1 || true
           mkdir -p /tmp/o; grep -E "error:|warning: var" build.log | sort -u > /tmp/o/errors.txt || true
       - name: room
         run: |
@@ -29,7 +30,7 @@ jobs:
           P
           ls -la /tmp/room
       - name: run
-        timeout-minutes: 14
+        timeout-minutes: 20
         run: |
           set +e; t() { n=$1; shift; perl -e 'alarm shift; exec @ARGV' $n "$@"; }
           A=out/Build/Products/Debug-iphonesimulator/Overlay.app; [ -f "$A/Overlay" ] || exit 1
