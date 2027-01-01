@@ -1071,15 +1071,14 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
 /// Small sounds, made on the spot. Soft and short, with a little room around them, and they come from where the window is.
 final class Ticks {
     enum Kind { case press, key, open, close, lift, drop, unfold, big, alarm, hello, note(Int) }
-    private let engine = AVAudioEngine(), nodes = (0..<4).map { _ in AVAudioPlayerNode() }, hall = AVAudioUnitReverb(), format = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1)!
+    private let engine = AVAudioEngine(), nodes = (0..<4).map { _ in AVAudioPlayerNode() }, format = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1)!
     private var made: [String: AVAudioPCMBuffer] = [:], started = false, next = 0
     /// -1 left, 1 right
     var pan: Float = 0
     private func start() {
         if started, engine.isRunning { return }
         if !started {
-            engine.attach(hall); hall.loadFactoryPreset(.mediumRoom); hall.wetDryMix = 16; engine.connect(hall, to: engine.mainMixerNode, format: nil)
-            for n in nodes { engine.attach(n); engine.connect(n, to: hall, format: format) }; started = true
+            for n in nodes { engine.attach(n); engine.connect(n, to: engine.mainMixerNode, format: format) }; started = true
         }
         if AVAudioSession.sharedInstance().category != .playAndRecord { try? AVAudioSession.sharedInstance().setCategory(.playback, options: .mixWithOthers) }
         try? engine.start(); if engine.isRunning { nodes.forEach { $0.play() } }
@@ -1105,13 +1104,12 @@ final class Ticks {
         let key = "\(k)"
         if made[key] == nil {
             let (l, all) = Ticks.parts(k)
-            if let b = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(l * 44100)) {
-                b.frameLength = b.frameCapacity; let n = Int(b.frameLength)
-                for i in 0..<n {
-                    let t = Double(i) / 44100; var v = 0.0
-                    for p in all { let s = t - p.1; if s > 0 { v += sin(2 * .pi * p.0 * s) * exp(-s * p.2) * (1 - exp(-s / p.4)) * p.3 } }
-                    b.floatChannelData![0][i] = Float(v * min(1, Double(n - i) / 400))
-                }
+            if let b = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount((l + 0.1) * 44100)) {
+                b.frameLength = b.frameCapacity; let n = Int(b.frameLength); var w = [Double](repeating: 0, count: n)
+                for p in all { let f = 2 * Double.pi * p.0; for i in Int(p.1 * 44100)..<n { let s = Double(i) / 44100 - p.1; w[i] += sin(f * s) * exp(-s * p.2) * (1 - exp(-s / p.4)) * p.3 } }
+                // a small room: a few faint, softer echoes, made part of the sound
+                let dry = w; for (d, g) in [(0.019, 0.16), (0.031, 0.13), (0.047, 0.10), (0.068, 0.07), (0.093, 0.045)] { let k = Int(d * 44100); var low = 0.0; if k < n { for i in k..<n { low += (dry[i - k] - low) * 0.3; w[i] += low * g } } }
+                for i in 0..<n { b.floatChannelData![0][i] = Float(w[i] * min(1, Double(n - i) / 900)) }
                 made[key] = b
             }
         }
