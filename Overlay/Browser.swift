@@ -24,6 +24,11 @@ import Metal
     var onField: (() -> Void)?
     private var saving: [ObjectIdentifier: URL] = [:]
     private(set) var texture: MTLTexture?
+    /// The page is copied about thirty times a second, but your eyes want more. Between copies the picture slides by what you've scrolled since, so it moves as smoothly as your hand
+    var slip: Float { slides && !home ? clamp(total - shownAt, -0.14, 0.14) : 0 }
+    private var total: Float = 0, shownAt: Float = 0, slides = false
+    /// small pictures of your tabs
+    private(set) var shots: [ObjectIdentifier: UIImage] = [:]
     /// when you last touched the page, so it's copied quickly while you use it and gently while you read
     private var used = 0.0
     /// games and video need every picture
@@ -60,12 +65,12 @@ import Metal
     }
     func turn(to i: Int) {
         guard tabs.indices.contains(i) else { return }
-        at = i; texture = nil; inside = nil; for (n, w) in tabs.enumerated() { w.isHidden = n != i }
+        at = i; texture = nil; total = 0; shownAt = 0; slides = false; inside = nil; for (n, w) in tabs.enumerated() { w.isHidden = n != i }
     }
     func close(_ i: Int) {
         guard tabs.indices.contains(i) else { return }
         let w = tabs[i], here = web; w.stopLoading(); w.navigationDelegate = nil; w.uiDelegate = nil; w.removeFromSuperview(); tabs.remove(at: i)
-        let back = opener.removeValue(forKey: ObjectIdentifier(w)); frames[ObjectIdentifier(w)] = nil
+        let back = opener.removeValue(forKey: ObjectIdentifier(w)); frames[ObjectIdentifier(w)] = nil; shots[ObjectIdentifier(w)] = nil
         if tabs.isEmpty { home = true; add(plain) } else if w === here { turn(to: back.flatMap { b in tabs.firstIndex { $0 === b } } ?? max(0, i - 1)) } else { at = tabs.firstIndex { $0 === here } ?? 0 }
         onChange?()
     }
@@ -88,6 +93,10 @@ import Metal
         } else if opener[ObjectIdentifier(web)] != nil { close(at) } else { home = true }
         onChange?()
     }
+    func forward() { home = false; web.goForward(); onChange?() }
+    var canForward: Bool { !home && web.canGoForward }
+    /// how much of the page has come in, or nil when it's done
+    var coming: Double? { !home && web.isLoading ? web.estimatedProgress : nil }
     var address: String { Browser.plainHost(web.url) }
     func go(_ t: String) {
         let t = t.trimmingCharacters(in: .whitespacesAndNewlines); if t.isEmpty { return }
@@ -108,10 +117,11 @@ import Metal
         busy = true; last = now
         let c = WKSnapshotConfiguration(); c.afterScreenUpdates = false
         c.snapshotWidth = NSNumber(value: 1600 / Double(max(1, web.traitCollection.displayScale)))
-        let w = web
+        let w = web, from = total
         w.takeSnapshot(with: c) { [weak self] i, _ in
             guard let self, let g = i?.cgImage else { self?.busy = false; return }
-            self.page.copy(g) { t in DispatchQueue.main.async { if let t, w === self.web { self.texture = t }; self.busy = false } }
+            self.shots[ObjectIdentifier(w)] = UIImage(cgImage: g)
+            self.page.copy(g) { t in DispatchQueue.main.async { if let t, w === self.web { self.texture = t; self.shownAt = from; if abs(self.total) > 1000 { self.total -= self.shownAt; self.shownAt = 0 } }; self.busy = false } }
         }
     }
     private func run(_ js: String) { web.evaluateJavaScript(js, completionHandler: nil) }
@@ -164,7 +174,8 @@ import Metal
         (()=>{const X=\(u.x)*innerWidth,Y=\(u.y)*innerHeight,c=document.elementFromPoint(X,Y);if(c&&c.tagName==='CANVAS'){const w=window,s=(t,b)=>{const o={bubbles:true,cancelable:true,composed:true,clientX:w.__ox,clientY:w.__oy,movementX:\(-d.x)*innerWidth,movementY:\(-d.y)*innerHeight,view:w,pointerId:1,isPrimary:true,pointerType:'mouse',button:t==='move'?-1:0,buttons:b};c.dispatchEvent(new PointerEvent('pointer'+t,o));c.dispatchEvent(new MouseEvent('mouse'+t,{...o,button:0}))};
         if(!w.__od){w.__od=1;w.__ox=X;w.__oy=Y;s('down',1)}w.__ox-=\(d.x)*innerWidth;w.__oy-=\(d.y)*innerHeight;s('move',1);clearTimeout(w.__ot);w.__ot=setTimeout(()=>{w.__od=0;s('up',0)},160);return true}return false})()
         """)
-        run("(()=>{let e=document.elementFromPoint(\(u.x)*innerWidth,\(u.y)*innerHeight);if(e&&e.tagName==='CANVAS')return;while(e&&!(e.scrollHeight>e.clientHeight+4&&/auto|scroll/.test(getComputedStyle(e).overflowY)))e=e.parentElement;(e||window).scrollBy(\(d.x)*innerWidth,\(d.y)*innerHeight)})()")
+        total += d.y; let w = web
+        w.evaluateJavaScript("(()=>{let e=document.elementFromPoint(\(u.x)*innerWidth,\(u.y)*innerHeight);if(e&&(e.tagName==='CANVAS'||e.tagName==='IFRAME'))return false;while(e&&!(e.scrollHeight>e.clientHeight+4&&/auto|scroll/.test(getComputedStyle(e).overflowY)))e=e.parentElement;(e||window).scrollBy({left:\(d.x)*innerWidth,top:\(d.y)*innerHeight,behavior:'instant'});return !e||e===document.documentElement||e===document.body})()") { [weak self] v, _ in if let self, w === self.web { self.slides = v as? Bool == true } }
     }
     func type(_ t: String) {
         guard let d = try? JSONSerialization.data(withJSONObject: [t]), let j = String(data: d, encoding: .utf8) else { return }
@@ -192,7 +203,9 @@ import Metal
         decisionHandler(type == .microphone && (origin.host == "claude.ai" || origin.host.hasSuffix(".claude.ai")) ? .grant : .prompt)
     }
     func webView(_ w: WKWebView, didFinish n: WKNavigation!) {
-        onChange?(); looksLikeSignIn(w); DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { [weak self] in self?.looksLikeSignIn(w) }
+        onChange?(); looksLikeSignIn(w)
+        if let h = w.url?.host { w.evaluateJavaScript("(()=>{const l=[...document.querySelectorAll('link[rel~=apple-touch-icon],link[rel~=apple-touch-icon-precomposed]')];l.sort((a,b)=>(parseInt(b.sizes)||0)-(parseInt(a.sizes)||0));return l[0]?l[0].href:''})()") { v, _ in if let u = v as? String, !u.isEmpty { Pics.all.learn(h, u) } } }
+         DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { [weak self] in self?.looksLikeSignIn(w) }
     }
     func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) {
         let c = (e as NSError).code; if w === web, c != NSURLErrorCancelled, c != 102 { onFail?(Browser.plainHost((e as NSError).userInfo[NSURLErrorFailingURLErrorKey] as? URL ?? w.url), e.localizedDescription) }

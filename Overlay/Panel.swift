@@ -24,8 +24,18 @@ final class Panel {
     /// where it was last fixed to the room
     var pinAt: V3?
     var fling = V2(0, 0)
+    /// needs drawing again. Done at most once a picture, however many things changed
+    var stale = false
+    /// its bar only comes out when you look for it. A tool bar is tucked away until you reach for it
+    var edgeAt = -10.0, wakeAt = -10.0, openedAt = -10.0, tucked = false
+    /// unfolding from the hello
+    var unfoldAt: Double?
+    /// in your hand
+    var held = false
+    /// a living sky behind it, and the part of the window it fills (centre and size in metres, 0 for all of it)
+    var sky: V4?, skyDay: Float = 1, skyIn = V4(0, 0, 0, 0)
     /// screens can wrap around you
-    var canCurve: Bool { ["web", "claude", "laptop", "film"].contains(id) }
+    var canCurve: Bool { ["web", "claude", "laptop", "film", "weather", "watch", "music"].contains(id) }
     /// a small spring when it opens
     var pop: Float = 0.86, popSpeed: Float = 0
     var paint: ((Pen) -> Void)?
@@ -48,7 +58,7 @@ final class Panel {
     var pxPerMetre: Float { px / w0 }
 
     func repaint(_ s: Settings) {
-        guard let c = canvas, let paint else { return }
+        stale = false; guard let c = canvas, let paint else { return }; c.fine = id == "keys" || id == "lens" ? 1 : 0.82
         // the palm panel is always readable, whatever you did to the colors and sizes
         var s = s; if id == "center" { s.textColor = 0; s.buttonColor = 0; s.font = 0; s.buttonFill = 0; if s.accentColor == 10 { s.accentColor = 6 } }
         let pw = Int(w * pxPerMetre), ph = Int(h * pxPerMetre)

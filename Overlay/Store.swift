@@ -24,7 +24,7 @@ extension Stage {
     func toggleApp(_ a: WebApp) {
         if let i = myApps.firstIndex(of: a) { myApps.remove(at: i) }
         else if myApps.count >= 15 { banner("square.grid.3x3", "Your home screen is full", "Take one off first."); return }
-        else { myApps.append(a); banner("checkmark.circle", "\(a.name) is on your home screen", "Find it in My apps.") }
+        else { myApps.append(a); banner("checkmark.circle", "\(a.name) is on your home screen", "Find it under Web.") }
         keepApps()
     }
     func openWeb(_ a: WebApp) { browser.open(a.url); openApp("web"); typingTo = "web" }
@@ -35,16 +35,13 @@ extension Stage {
         let part = browser.address.split(separator: ".").first.map(String.init) ?? h, i = part.utf8.reduce(0) { ($0 &* 31 &+ Int($1)) & 0xffff } % Stage.apps.count
         return WebApp(part.prefix(1).uppercased() + part.dropFirst(), browser.address, "https://" + h, "globe", Stage.apps[i].1, Stage.apps[i].2)
     }
-    func drawTabs(_ p: Pen) {
-        let t = ["Overlay", "My apps", "Get more"], w = (p.w - 24) / 3
-        for (i, n) in t.enumerated() { p.button(CGRect(x: 12 + CGFloat(i) * w, y: 12, width: w - 6, height: p.h - 24), n, on: homePage == i, size: 34) { [weak self] in self?.homePage = i; self?.trimApps = false; self?.redraw("home") } }
-    }
     func drawMine(_ p: Pen, _ a: CGRect) {
-        if myApps.isEmpty { p.text("No web apps yet", a.midX, a.midY - 60, 44, .light, align: 1); p.text("Add some from Get more, or press the pin in the browser.", a.midX, a.midY, 29, .regular, p.soft, align: 1, max: a.width - 80); p.button(CGRect(x: a.midX - 150, y: a.midY + 50, width: 300, height: 88), "Get more", on: true, size: 34) { [weak self] in self?.homePage = 2; self?.redraw("hometabs") }; return }
-        let cw = a.width / 5, ch: CGFloat = 181
+        if myApps.isEmpty { p.text("No web apps yet", a.midX, a.midY - 60, 44, .light, align: 1); p.text("Add some from More, or press the star in the browser.", a.midX, a.midY, 29, .regular, p.soft, align: 1, max: a.width - 80); p.button(CGRect(x: a.midX - 150, y: a.midY + 50, width: 300, height: 88), "See all", on: true, size: 34) { [weak self] in self?.homePage = 2 }; return }
+        let trim = CGRect(x: a.maxX - 190, y: a.maxY - 92, width: 160, height: 66); p.button(trim, trimApps ? "Done" : "Edit", on: trimApps, size: 28) { [weak self] in self?.trimApps.toggle() }
+        let cw = a.width / 5, ch: CGFloat = 212
         for (i, q) in myApps.enumerated() {
             let x = a.minX + (CGFloat(i % 5) + 0.5) * cw, y = a.minY + 20 + CGFloat(i / 5) * ch, d: CGFloat = 112, r = CGRect(x: x - d / 2, y: y, width: d, height: d)
-            p.orb(r, RGB(hex: q.a), RGB(hex: q.b)); p.symbol(q.symbol, x, r.midY, 50, .white, weight: .regular); p.text(q.name, x, r.maxY + 26, 28, .regular, align: 1, max: cw - 12)
+            p.site(r, q.name, q.url, q.a, q.b) { [weak self] in self?.redraw("home") }; p.text(q.name, x, r.maxY + 26, 28, .regular, align: 1, max: cw - 12)
             if trimApps { UIColor(white: 0.95, alpha: 1).setFill(); UIBezierPath(ovalIn: CGRect(x: r.maxX - 34, y: r.minY - 6, width: 44, height: 44)).fill(); p.symbol("minus", r.maxX - 12, r.minY + 16, 24, UIColor(white: 0.1, alpha: 1), weight: .medium) }
             p.hits.append(Hit(rect: CGRect(x: x - cw / 2 + 12, y: y - 8, width: cw - 24, height: ch - 12), repeats: false) { [weak self] in guard let self else { return }; if self.trimApps { self.toggleApp(q); if self.myApps.isEmpty { self.trimApps = false } } else { self.openWeb(q) } })
         }
@@ -53,7 +50,7 @@ extension Stage {
         let M: CGFloat = 46, g: CGFloat = 20, w = (p.w - M * 2 - g * 2) / 3, h: CGFloat = 158, n = 12, pages = (WebApp.all.count + n - 1) / n
         for (i, q) in WebApp.all.dropFirst(storePage * n).prefix(n).enumerated() {
             let r = CGRect(x: M + CGFloat(i % 3) * (w + g), y: 152 + CGFloat(i / 3) * (h + 14), width: w, height: h), o = CGRect(x: r.minX + 22, y: r.midY - 50, width: 100, height: 100), on = myApps.contains(q)
-            p.card(r, 44); p.orb(o, RGB(hex: q.a), RGB(hex: q.b)); p.symbol(q.symbol, o.midX, o.midY, 44, .white, weight: .regular)
+            p.card(r, 44); p.site(o, q.name, q.url, q.a, q.b) { [weak self] in self?.redraw("home") }
             p.text(q.name, o.maxX + 22, r.midY - 20, 34, .semibold, max: w - 290); p.text(q.about, o.maxX + 22, r.midY + 24, 26, .regular, p.soft, max: w - 290)
             p.hits.append(Hit(rect: CGRect(x: r.minX, y: r.minY, width: w - 140, height: h), repeats: false) { [weak self] in self?.openWeb(q) })
             p.button(CGRect(x: r.maxX - 138, y: r.midY - 36, width: 116, height: 72), on ? "Added" : "Add", on: on, size: 28) { [weak self] in self?.toggleApp(q) }

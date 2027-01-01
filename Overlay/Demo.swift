@@ -18,6 +18,8 @@ extension Stage {
             self.camera.feed(Shot(pixels: grains.isEmpty ? px : grains[Int(t * 30) % grains.count], lens: V4(0.72, 0.96, 0.5, 0.5), aspect: 4 / 3, head: h, time: now, wide: false, depth: nil), [wall])
             func at(_ n: Int, _ s: Double, _ go: () -> Void) { if step == n, t > s { step += 1; go() } }
             at(0, 1.2) { self.split = scene != "flat"; self.sheet.isHidden = self.split; self.demoClear(); self.demoScene(scene); if let f = self.demoHand(scene) { hand = f } }
+            if scene.hasPrefix("hello"), step > 0 { if self.ink == nil { self.ink = Ink5.texture(self.gfx.device) }; UserDefaults.standard.set(true, forKey: "setupDone"); self.helloFrom = M4(at: V3(0, 0, 0)); self.helloAt = now - (scene == "hello1" ? 0.95 : 1.95) }
+            if scene.hasPrefix("unfold"), step > 0 { self.by["home"]!.unfoldAt = now - (scene == "unfold1" ? 0.34 : 0.52); self.by["home"]!.pop = 1 }
             at(1, 4) { self.redrawAll() }
             if let q = hand { let d = simd_normalize(q.0 + V3(sinf(Float(t) * 9), cosf(Float(t) * 7), 0) * 0.0006); self.gotHandsDemo(d, q.1, q.2, now) }
         } }
@@ -37,7 +39,17 @@ extension Stage {
         case "controls": show("notes", true); toggleCenter()
         case "controls2": gfxFilm(); show("film", true); player.pause(); toggleCenter()
         case "web": browser.open("https://en.wikipedia.org/wiki/Saturn"); show("web", true)
-        case "home": show("home", true)
+        case "home", "unfold1", "unfold2": show("home", true)
+        case "hello1", "hello2": break
+        case "homeglow": Theme.all[2].apply(&set); show("home", true)
+        case "homedesk": Theme.all[3].apply(&set); show("home", true)
+        case "weather": show("weather", true)
+        case "rain": setenv("OVERLAY_SKY", "65", 1); show("weather", true)
+        case "sunny": setenv("OVERLAY_SKY", "1", 1); show("weather", true)
+        case "music": show("music", true)
+        case "watch": show("watch", true)
+        case "films": watchTab = 1; show("watch", true)
+        case "themes": page = 0; show("fit", true)
         case "store": homePage = 2; show("home", true)
         case "mine": homePage = 1; myApps = Array(WebApp.all.prefix(7)); show("home", true)
         case "noisy": by["home"]!.open = false; set.steady = true
@@ -57,7 +69,6 @@ extension Stage {
         case "setup": setupStep = 0; by["setup"]!.open = true; place(by["setup"]!); by["setup"]!.repaint(set)
         case "setup6": setupStep = 6; by["setup"]!.open = true; place(by["setup"]!); by["setup"]!.repaint(set)
         case "keys": show("notes", true); show("keys", true)
-        case "hello": greeted = false; greet()
         case "play": show("play", true)
         case "lens": show("lens", true)
         case "comfort": page = 4; show("fit", true)

@@ -36,4 +36,7 @@ targets:
         NSMicrophoneUsageDescription: For voice commands, captions and talking on web pages, only when you turn them on.
         NSSpeechRecognitionUsageDescription: Turns what is said into commands, notes or captions, only when you turn it on.
         NSLocalNetworkUsageDescription: Connects to your laptop on your own Wi-Fi so you can see and use its screen.
+        CADisableMinimumFrameDurationOnPhone: true
+        NSLocationWhenInUseUsageDescription: Shows the weather where you are. Your place is only used to ask for the forecast.
+        NSAppleMusicUsageDescription: Shows and plays the music on this phone.
         NSCalendarsFullAccessUsageDescription: Shows your next events in the Today window. Nothing is sent anywhere.

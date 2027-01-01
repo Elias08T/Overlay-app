@@ -7,17 +7,17 @@ extension Stage {
 
     func build() {
         // browser: the page, with its bar above
-        let web = Panel("web", "Browser", 1.02, 0.605, px: 1400); web.home = V2(0, 0.04); web.dist = 1.52; web.corner = 0.018; web.fixedShape = true
+        let web = Panel("web", "Browser", 1.02, 0.605, px: 1400); web.home = V2(0, 0.04); web.dist = 1.52; web.corner = 0.03; web.fixedShape = true
         add(web) { [weak self] p in self?.drawWebStart(p) }
         web.onOpen = { [weak self] in guard let self else { return }; self.by["web"]!.isMedia = !self.browser.home; self.typingTo = self.browser.home ? "webbar" : "web"; self.show("webbar", true) }
-        web.onClose = { [weak self] in self?.show("webbar", false); if self?.typingTo.hasPrefix("web") == true { self?.typingTo = "notes" } }
+        web.onClose = { [weak self] in self?.webMore = false; self?.show("webbar", false); if self?.typingTo.hasPrefix("web") == true { self?.typingTo = "notes" } }
         web.onTap = { [weak self] u in guard let self, !self.browser.home else { return }; self.typingTo = "web"; self.browser.tap(u); self.redraw("keys"); self.redraw("webbar") }
         web.onScroll = { [weak self] d in guard let self, !self.browser.home else { return }; self.browser.scroll(V2(d.x, d.y), at: V2(0.5, 0.5)) }
         let sg = Panel("signin", "Sign in", 0.56, 0.3, px: 1120); sg.home = V2(0, 0.04); sg.dist = 1.05; sg.fixedShape = true; add(sg) { [weak self] p in self?.drawSignIn(p) }
-        let bar = Panel("webbar", "Address", 1.0, 0.075, px: 1560); bar.home = V2(0, 0.34); bar.dist = 1.25; bar.corner = 0.037; bar.fixedShape = true
+        let bar = Panel("webbar", "Address", 0.78, 0.07, px: 1220); bar.home = V2(0, 0.34); bar.dist = 1.25; bar.corner = 0.035; bar.fixedShape = true
         add(bar) { [weak self] p in self?.drawWebBar(p) }
 
-        let cl = Panel("claude", "Claude", 1.02, 0.605, px: 1400); cl.home = V2(0, 0.05); cl.dist = 1.52; cl.corner = 0.018; cl.fixedShape = true
+        let cl = Panel("claude", "Claude", 1.02, 0.605, px: 1400); cl.home = V2(0, 0.05); cl.dist = 1.52; cl.corner = 0.03; cl.fixedShape = true
         add(cl) { p in p.text("Opening Claude", p.w / 2, p.h / 2, 48, .light, align: 1) }
         cl.onOpen = { [weak self] in guard let self else { return }; if self.claude.web.url == nil { self.claude.go("https://claude.ai/new") }; self.typingTo = "claude"; self.show("claudebar", true) }
         cl.onClose = { [weak self] in self?.show("claudebar", false); if self?.typingTo == "claude" { self?.typingTo = "notes" } }
@@ -120,7 +120,7 @@ extension Stage {
         let fit = Panel("fit", "Settings", 0.6, 0.61, px: 1200); fit.home = V2(0, 0.05); fit.fixedShape = true; add(fit) { [weak self] p in self?.drawSettings(p) }
         let guide = Panel("guide", "Your hands", 0.54, 0.44, px: 1080); guide.home = V2(0, 0.08); guide.fixedShape = true; add(guide) { [weak self] p in self?.drawGuide(p) }
         let dock = Panel("dock", "Dock", 1.0, 0.1, px: 1800); dock.isDock = true; dock.corner = 0.05; dock.fixedShape = true; add(dock) { [weak self] p in self?.drawDock(p) }
-        dock.repaint(set); buildHome()
+        dock.repaint(set); buildHome(); buildWeather(); buildMusic(); buildWatch()
         for (c, p) in [("webbar", "web"), ("claudebar", "claude"), ("modelbar", "model"), ("filmbar", "film"), ("boardbar", "board")] { by[c]!.parent = by[p] }
     }
 
@@ -134,22 +134,31 @@ extension Stage {
             p.hits.append(Hit(rect: CGRect(x: CGFloat(i) * s, y: 0, width: s, height: p.h), repeats: false) { [weak self] in self?.show(a.0) })
         }
     }
+    /// what you see before a page: the tabs you have open, as pictures, and the sites you like
     private func drawWebStart(_ p: Pen) {
-        if !browser.home { p.text("Opening \(browser.address)", p.w / 2, p.h / 2, 46, .light, p.soft, align: 1, max: p.w - 120); return }
-        p.text("Where to?", p.w / 2, p.h * 0.11, 58, .light, align: 1)
-        let w: CGFloat = 238, g: CGFloat = 20, x0 = (p.w - w * 5 - g * 4) / 2
-        for (i, q) in Browser.start.enumerated() {
-            let r = CGRect(x: x0 + CGFloat(i % 5) * (w + g), y: p.h * 0.2 + CGFloat(i / 5) * 190, width: w, height: 170)
-            p.button(r, "", radius: 34) { [weak self] in self?.browser.open(q.2); self?.typingTo = "web" }
-            let k = Stage.apps[[0, 6, 4, 8, 3, 9, 13, 1, 12, 10][i % 10]], o = CGRect(x: r.midX - 44, y: r.minY + 20, width: 88, height: 88); p.orb(o, RGB(hex: k.1), RGB(hex: k.2)); p.symbol(q.1, o.midX, o.midY, 40, .white, weight: .regular); p.text(q.0, r.midX, r.maxY - 34, 30, .regular, align: 1)
+        if !browser.home {
+            p.text(browser.address, p.w / 2, p.h / 2 - 20, 44, .medium, p.soft, align: 1, max: p.w - 200); let v = CGFloat(browser.coming ?? 0.1), w: CGFloat = 300
+            p.ink.withAlphaComponent(0.18).setFill(); p.rounded(CGRect(x: p.w / 2 - w / 2, y: p.h / 2 + 40, width: w, height: 6), 3).fill(); p.ink.setFill(); p.rounded(CGRect(x: p.w / 2 - w / 2, y: p.h / 2 + 40, width: max(8, w * v), height: 6), 3).fill(); return
         }
-        let open = browser.tabs.indices.filter { browser.tabs[$0].url != nil }; if open.isEmpty { return }
-        p.text("Still open", x0, p.h * 0.72, 32, .regular, p.soft)
-        for (n, i) in open.enumerated() {
-            let r = CGRect(x: x0 + CGFloat(n) * (w + g), y: p.h * 0.77, width: w, height: 110)
-            p.button(r, "", radius: 30) { [weak self] in guard let self, self.browser.tabs.indices.contains(i) else { return }; self.browser.turn(to: i); self.browser.home = false; self.typingTo = "web"; self.browser.onChange?() }
-            p.text(browser.name(i), r.minX + 24, r.midY, 29, .regular, max: w - 92)
-            p.button(CGRect(x: r.maxX - 66, y: r.minY + 26, width: 58, height: 58), "", size: 22, symbol: "xmark") { [weak self] in self?.browser.close(i) }
+        let M: CGFloat = 76, again: () -> Void = { [weak self] in self?.redraw("web") }, open = browser.tabs.indices.filter { browser.tabs[$0].url != nil }; var y: CGFloat = 56
+        if !open.isEmpty {
+            p.text("Open tabs", M, y + 14, 34, .semibold); let g: CGFloat = 24, w = (p.w - M * 2 - g * 4) / 5, h = w * 0.62
+            for (n, i) in open.enumerated() {
+                let r = CGRect(x: M + CGFloat(n) * (w + g), y: y + 54, width: w, height: h)
+                if let s = browser.shots[ObjectIdentifier(browser.tabs[i])] { p.photo(r, 24, s, shade: 0) } else { p.card(r, 24) }
+                p.text(browser.name(i), r.minX + 6, r.maxY + 28, 24, .medium, max: w - 12)
+                p.hits.append(Hit(rect: CGRect(x: r.minX, y: r.minY, width: w, height: h + 44), repeats: false) { [weak self] in guard let self, self.browser.tabs.indices.contains(i) else { return }; self.browser.turn(to: i); self.browser.home = false; self.typingTo = "web"; self.browser.onChange?() })
+                let c = CGRect(x: r.maxX - 54, y: r.minY + 10, width: 44, height: 44); UIColor(white: 0.08, alpha: 0.72).setFill(); UIBezierPath(ovalIn: c).fill(); p.symbol("xmark", c.midX, c.midY, 18, .white, weight: .semibold); p.hits.append(Hit(rect: c, repeats: false) { [weak self] in self?.browser.close(i) })
+            }
+            y += h + 142
+        } else { y = 104 }
+        p.text("Favorites", M, y + 14, 34, .semibold)
+        let all = myApps.map { ($0.name, $0.url, $0.a, $0.b) } + Browser.start.enumerated().map { let k = Stage.apps[[0, 6, 4, 8, 3, 9, 13, 1, 12, 10][$0.offset % 10]]; return ($0.element.0, $0.element.2, k.1, k.2) }
+        let n = 8, cw = (p.w - M * 2 + 20) / CGFloat(n), d: CGFloat = 104, rows = open.isEmpty ? 3 : 2
+        for (i, q) in all.prefix(n * rows).enumerated() {
+            let x = M - 10 + (CGFloat(i % n) + 0.5) * cw, r = CGRect(x: x - d / 2, y: y + 58 + CGFloat(i / n) * 178, width: d, height: d)
+            p.site(r, q.0, q.1, q.2, q.3, again); p.text(q.0, x, r.maxY + 28, 25, .regular, align: 1, max: cw - 12)
+            p.hits.append(Hit(rect: CGRect(x: x - cw / 2 + 6, y: r.minY - 8, width: cw - 12, height: 160), repeats: false) { [weak self] in self?.browser.open(q.1); self?.typingTo = "web" })
         }
     }
     private func drawToday(_ p: Pen) {
@@ -160,19 +169,33 @@ extension Stage {
         if day.events.isEmpty { p.text("Nothing else in the next week", 56, 180, 36, .regular, p.soft, max: p.w - 112) }
         for (i, e) in day.events.prefix(n).enumerated() { let y = 150 + row * CGFloat(i); e.color.setFill(); p.rounded(CGRect(x: 56, y: y + 6, width: 7, height: row - 26), 4).fill(); p.text(e.title, 84, y + row * 0.27, size, .medium, max: p.w - 140); p.text(e.when, 84, y + row * 0.62, size * 0.82, .regular, p.soft, max: p.w - 140) }
     }
+    /// back, the address, your tabs. Everything else waits behind the three dots
     private func drawWebBar(_ p: Pen) {
-        let b = p.h - 24, go = !browser.home, typing = typingTo == "webbar"; var x: CGFloat = 16
-        func add(_ s: String, on: Bool = false, _ a: @escaping () -> Void) { p.button(CGRect(x: x, y: 12, width: b, height: b), "", on: on, size: 34, symbol: s, a); x += b + 12 }
-        add("chevron.left") { [weak self] in self?.browser.back() }
-        add("house", on: !go) { [weak self] in guard let self else { return }; self.browser.home = true; self.typingTo = "webbar"; self.browser.onChange?() }
-        let w = p.w - x - 16 - 5 * (b + 12), site = thisSite
-        p.button(CGRect(x: x, y: 12, width: w, height: b), typing && !typed.isEmpty ? typed : go ? browser.address : "Search or type an address", on: typing, size: 34) { [weak self] in self?.typingTo = "webbar"; self?.typed = ""; self?.show("keys", true); self?.redraw("keys") }
-        x += w + 12
-        add("arrow.clockwise") { [weak self] in self?.browser.web.reload() }
-        add("person.crop.circle") { [weak self] in guard let self, !self.browser.home else { return }; self.askToSignIn(self.browser) }
-        add("pin", on: site.map { myApps.contains($0) } ?? false) { [weak self] in if let a = self?.thisSite { self?.toggleApp(a) } }
-        add("popcorn", on: cinemaOn) { [weak self] in self?.cinema() }
-        add("keyboard", on: by["keys"]?.open == true) { [weak self] in self?.show("keys") }
+        let b = p.h - 20, go = !browser.home, typing = typingTo == "webbar"; var x: CGFloat = 10, right = p.w - 10
+        func plain(_ r: CGRect, _ s: String, on: Bool = false, dim: Bool = false, _ a: @escaping () -> Void) {
+            if on { UIColor(white: 1, alpha: 0.94).setFill(); p.rounded(r, b / 2).fill() }
+            p.symbol(s, r.midX, r.midY, 31, on ? UIColor(white: 0.1, alpha: 1) : dim ? p.soft.withAlphaComponent(0.35) : p.ink, weight: .medium); p.hits.append(Hit(rect: r, repeats: false, action: a))
+        }
+        func left(_ s: String, dim: Bool = false, _ a: @escaping () -> Void) { plain(CGRect(x: x, y: 10, width: b, height: b), s, dim: dim, a); x += b + 2 }
+        func end(_ s: String, on: Bool = false, _ a: @escaping () -> Void) { right -= b; plain(CGRect(x: right, y: 10, width: b, height: b), s, on: on, a); right -= 4 }
+        left("chevron.left", dim: !go) { [weak self] in self?.browser.back() }
+        if browser.canForward { left("chevron.right") { [weak self] in self?.browser.forward() } }
+        end("ellipsis", on: webMore) { [weak self] in self?.webMore.toggle() }
+        end("square.on.square", on: !go) { [weak self] in guard let self else { return }; if self.browser.home, self.browser.web.url != nil { self.browser.home = false; self.typingTo = "web" } else { self.browser.home = true; self.typingTo = "webbar" }; self.browser.onChange?() }
+        if webMore {
+            let site = thisSite
+            end("keyboard", on: by["keys"]?.open == true) { [weak self] in self?.show("keys") }
+            end("popcorn", on: cinemaOn) { [weak self] in self?.cinema() }
+            end("person.crop.circle") { [weak self] in guard let self, !self.browser.home else { return }; self.askToSignIn(self.browser) }
+            end(site.map { myApps.contains($0) } ?? false ? "star.fill" : "star") { [weak self] in if let a = self?.thisSite { self?.toggleApp(a) } }
+        }
+        let r = CGRect(x: x + 6, y: 10, width: right - x - 8, height: b), t = typing && !typed.isEmpty ? typed : go && !typing ? browser.address : "Search or type anything", tc = typing ? UIColor(white: 0.1, alpha: 1) : go ? p.ink : p.soft
+        if typing { UIColor(white: 1, alpha: 0.94).setFill(); p.rounded(r, b / 2).fill() } else { p.card(r, b / 2, 1.2) }
+        p.hits.append(Hit(rect: CGRect(x: r.minX, y: r.minY, width: r.width - (go ? b : 0), height: b), repeats: false) { [weak self] in self?.typingTo = "webbar"; self?.typed = ""; self?.show("keys", true); self?.redraw("keys") })
+        p.text(t, r.midX, r.midY, 30, .medium, tc, align: 1, max: r.width - b * 2)
+        if go, !typing { let tw = min(r.width - b * 2, p.width(t, p.font(30, .medium))); p.symbol(browser.web.url?.scheme == "https" ? "lock.fill" : "exclamationmark.triangle", r.midX - tw / 2 - 24, r.midY, 20, p.soft)
+            plain(CGRect(x: r.maxX - b, y: 10, width: b, height: b), browser.coming != nil ? "xmark" : "arrow.clockwise") { [weak self] in guard let w = self?.browser.web else { return }; w.isLoading ? w.stopLoading() : { _ = w.reload() }() }
+            if let v = browser.coming { p.c.saveGState(); p.rounded(r, b / 2).addClip(); p.accent.setFill(); UIBezierPath(rect: CGRect(x: r.minX, y: r.maxY - 5, width: r.width * CGFloat(v), height: 5)).fill(); p.c.restoreGState() } }
     }
     private func drawLaptop(_ p: Pen) {
         p.c.setFillColor(UIColor(red: 0.07, green: 0.08, blue: 0.1, alpha: 1).cgColor); p.c.fill(CGRect(x: 0, y: 0, width: p.w, height: p.h))
@@ -227,8 +250,8 @@ extension Stage {
         p.button(CGRect(x: p.w - 30 - kw * 1.25, y: y3, width: kw * 1.25, height: kh), "", size: s, symbol: "delete.left", repeats: true, radius: 24) { [weak self] in self?.erase() }
         p.button(CGRect(x: 30, y: y4, width: kw * 1.4, height: kh), symbols ? "abc" : "123", size: s, radius: 24) { [weak self] in self?.symbols.toggle() }
         p.button(CGRect(x: 30 + kw * 1.4 + g, y: y4, width: kw, height: kh), "", on: voice.on, size: s, symbol: "mic", radius: 24) { [weak self] in self?.voice.toggle() }
-        let to = ["notes": "Notes", "web": "Page", "claude": "Claude", "webbar": "Address", "laptop": "Laptop"][typingTo] ?? "Notes"
-        p.button(CGRect(x: 30 + kw * 2.4 + g * 2, y: y4, width: kw * 1.6, height: kh), to, size: s * 0.8, radius: 24) { [weak self] in guard let self else { return }; let all = ["notes", "web", "webbar", "claude", "laptop"].filter { $0 == "notes" || self.by[$0]?.open == true }; self.typingTo = all[((all.firstIndex(of: self.typingTo) ?? 0) + 1) % all.count]; self.redraw("webbar") }
+        let to = ["notes": "Notes", "web": "Page", "claude": "Claude", "webbar": "Address", "watch": "Search", "laptop": "Laptop"][typingTo] ?? "Notes"
+        p.button(CGRect(x: 30 + kw * 2.4 + g * 2, y: y4, width: kw * 1.6, height: kh), to, size: s * 0.8, radius: 24) { [weak self] in guard let self else { return }; let all = ["notes", "web", "webbar", "claude", "laptop", "watch"].filter { $0 == "notes" || self.by[$0]?.open == true }; self.typingTo = all[((all.firstIndex(of: self.typingTo) ?? 0) + 1) % all.count]; self.redraw("webbar") }
         p.button(CGRect(x: 30 + kw * 4 + g * 3, y: y4, width: p.w - 60 - kw * 7 - g * 5, height: kh), "space", size: s, radius: 24) { [weak self] in self?.type(" ") }
         p.button(CGRect(x: p.w - 30 - kw * 3 - g, y: y4, width: kw * 1.7, height: kh), "return", size: s, radius: 24) { [weak self] in self?.enterKey() }
         p.button(CGRect(x: p.w - 30 - kw * 1.3, y: y4, width: kw * 1.3, height: kh), "", size: s, symbol: "keyboard.chevron.compact.down", radius: 24) { [weak self] in self?.show("keys", false) }
@@ -236,7 +259,7 @@ extension Stage {
     }
     private func drawGuide(_ p: Pen) {
         p.text("Your hands", 60, 88, 52, .light)
-        for (i, l) in [("Reach toward something", "the dot sits at your fingertips"), ("Pinch", "press what's lit up"), ("Pinch and drag a page", "scroll it"), ("Hold the bar", "move that window"), ("Pull a corner", "make it bigger or smaller"), ("The square button", "lay it flat on the wall"), ("Look at your palm, pinch", "open your controls"), ("On the keyboard", "tap with one finger")].enumerated() { let y = 160 + CGFloat(i) * 68; p.text(l.0, 60, y, 36, .medium); p.text(l.1, p.w - 60, y, 32, .regular, p.soft, align: 2) }
+        for (i, l) in [("Reach toward something", "the dot sits at your fingertips"), ("Pinch", "press what's lit up"), ("Drag a page", "scroll it. Hold still first to move it"), ("Pinch and drag a window", "move it from anywhere"), ("Pull a corner", "make it bigger or smaller"), ("Look just under a window", "close it, or put it on the wall"), ("Look at your palm, pinch", "open your controls"), ("On the keyboard", "tap with one finger")].enumerated() { let y = 160 + CGFloat(i) * 68; p.text(l.0, 60, y, 36, .medium); p.text(l.1, p.w - 60, y, 32, .regular, p.soft, align: 2) }
         p.button(CGRect(x: p.w / 2 - 150, y: p.h - 138, width: 300, height: 90), "Got it", on: true) { [weak self] in UserDefaults.standard.set(true, forKey: "seenGuide"); self?.show("guide", false) }
     }
 
@@ -245,7 +268,7 @@ extension Stage {
         let tabs = ["Themes", "Look", "Display", "Room", "Comfort", "Hands", "More"], tw = (p.w - 76) / CGFloat(tabs.count)
         for (i, t) in tabs.enumerated() { p.button(CGRect(x: 38 + CGFloat(i) * tw, y: 34, width: tw - 10, height: 74), t, on: page == i, size: 29) { [weak self] in self?.page = i } }
         var y: CGFloat = 166
-        let L: CGFloat = 60, X: CGFloat = 470, row: CGFloat = 86
+        let L: CGFloat = 60, X: CGFloat = 470, row: CGFloat = page == 2 ? 78 : 86
         func name(_ t: String) { p.text(t, L, y + 38, 36) }
         func slide(_ t: String, _ k: WritableKeyPath<Settings, Float>, _ lo: Float, _ hi: Float, _ st: Float = 1) {
             name(t); p.slider(X, y + 38, 400, CGFloat((set[keyPath: k] - lo) / (hi - lo)))
@@ -272,7 +295,7 @@ extension Stage {
                 p.text(t.name, r.minX + 28, r.minY + 40, 34)
                 for (j, c) in [t.glass, t.button, t.pointer, t.accent].enumerated() { p.dot(r.minX + 42 + CGFloat(j) * 44, r.minY + 88, 14, Palette.at(c).ui()) }
             }
-            y += 302
+            y += 444
             p.text("Or color each part yourself", L, y + 22, 30, .regular, p.soft); y += 54
             let parts: [(String, WritableKeyPath<Settings, Int>)] = [("Glass", \.glassColor), ("Buttons", \.buttonColor), ("Pointer", \.pointerColor), ("Text", \.textColor), ("Accent", \.accentColor)], w = (p.w - 120) / 5
             for (i, q) in parts.enumerated() { p.button(CGRect(x: 60 + CGFloat(i) * w, y: y, width: w - 12, height: 82), q.0, on: pick == i, size: 32) { [weak self] in self?.pick = i }; p.dot(60 + CGFloat(i) * w + w / 2, y + 100, 9, Palette.at(set[keyPath: q.1]).ui()) }
@@ -292,7 +315,7 @@ extension Stage {
             for (i, k) in Look.all.enumerated() { p.button(CGRect(x: 60 + CGFloat(i) * lw, y: y, width: lw - 12, height: 82), k.name, on: k.on(set), size: 30) { [weak self] in guard let self else { return }; k.apply(&self.set); self.redrawAll() } }
             y += 110
             slide("Smooth the grain", \.grain, 0, 10); slide("Room sharpness", \.sharp, 0, 10); slide("Text clarity", \.crisp, 0, 10); slide("Contrast", \.contrast, 6, 14); slide("Brightness", \.bright, 2, 14); slide("Color", \.color, 0, 18, 2); slide("Warmth", \.warm, 0, 10)
-            yes("Learn my camera's grain", \.learn); yes("Catch up when I turn", \.catchUp); yes("Blend frames to clean grain", \.steady); yes("HDR camera, try it", \.hdr) 
+            yes("Learn my camera's grain", \.learn); yes("Catch up when I turn", \.catchUp); yes("Blend frames to clean grain", \.steady); yes("HDR camera, try it", \.hdr); yes("120 pictures a second when cool", \.smooth) 
         case 3:
             slide("Edge fade", \.edgeFade, 0, 5)
             choose("Camera", \.lens, ["Walk around", "Seated, wider"]) { [weak self] i in self?.change(to: i == 0 ? .walk : .wide) }

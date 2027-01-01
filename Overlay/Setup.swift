@@ -9,38 +9,39 @@ extension Stage {
     /// called each time you put the phone in the viewer
     func greet() {
         guard !greeted else { return }; greeted = true
-        setupStep = knows ? -1 : 0
+        setupStep = 0
         let o = panels.filter { $0.open && !$0.isDock && $0.parent == nil }.map { $0.id }; savedWindows = states()
         by["setup"]!.open = true; afterSetup = o; quiet = true; o.forEach { show($0, false) }; quiet = false
         by["setup"]!.open = false; helloAt = CACurrentMediaTime(); helloFrom = head; tracing = !knows
-        helloArt[0].draw(width: 1500, height: 560) { c in
-            let f = UIFont.systemFont(ofSize: 360, weight: .ultraLight), d = f.fontDescriptor.withDesign(.serif)?.withSymbolicTraits(.traitItalic), g = d.map { UIFont(descriptor: $0, size: 360) } ?? f
-            let t = "hello" as NSString, a: [NSAttributedString.Key: Any] = [.font: g, .foregroundColor: UIColor.white], z = t.size(withAttributes: a)
-            t.draw(at: CGPoint(x: 750 - z.width / 2, y: 280 - z.height / 2), withAttributes: a)
-        }
-        helloArt[1].draw(width: 1500, height: 560) { c in
-            let p = Pen(c, 1500, 560, set); p.text(knows ? "Welcome back to" : "Welcome to", 750, 160, 76, .light, UIColor(white: 1, alpha: 0.8), align: 1); p.text("Overlay", 750, 320, 210, .ultraLight, .white, align: 1)
-        }
-        sound.play(.hello, volume: set.sounds / 5)
+        if ink == nil { ink = Ink5.texture(gfx.device) }
+        sky.read(); sound.pan = 0; sound.play(.hello, volume: set.sounds / 5)
     }
-    /// hello, drawn across the air, then the name, then the setup opens. A pinch skips ahead.
+    /// The word writes itself in glass, draws together into one thin line, and the line unfolds into your home screen. A pinch skips ahead.
     func hello(_ out: inout [Quad], _ now: Double) {
         guard let t0 = helloAt else { gfx.roomLevel = cinemaOn && set.place == 3 ? 0.1 : 1; return }
-        let t = Float(now - t0), end: Float = knows ? 5.4 : 8.2
-        gfx.roomLevel = 0.3 + 0.7 * ramp(t, end - 1.6, end)
-        if t > end || (t > 1.2 && hands.contains { $0.want && now - $0.seen < 0.2 }) {
-            helloAt = nil; let p = by["setup"]!; p.open = true; place(p); p.repaint(set); tick(.open); return
-        }
-        let k: Float = knows ? 0.62 : 1, f = angles(helloFrom.forward), at = head.position + direction(f.yaw, 0.06) * 1.6
-        func line(_ c: Canvas, _ a: Float, _ wipe: Float, _ lift: Float) {
-            guard a > 0.004 else { return }
-            var u = QuadU(); u.size = V4(1.15, 1.15 * 560 / 1500, 0, 4); u.look.x = a; u.extra = V4(0, 1, wipe, 0)
-            out.append(Quad(u: u, model: M4(at: at + V3(0, lift, 0), facing: head.position), tex: c.texture))
-        }
-        line(helloArt[0], ramp(t, 0.3 * k, 1 * k) * (1 - ramp(t, 3.6 * k, 4.4 * k)), 1.25 * ramp(t, 0.4 * k, 2.6 * k), 0.02 * ramp(t, 3.4 * k, 4.4 * k))
-        line(helloArt[1], ramp(t, 4.5 * k, 5.6 * k) * (1 - ramp(t, 7.3 * k, 8 * k)), 2, -0.02 * (1 - ramp(t, 4.5 * k, 5.9 * k)))
+        let t = Float(now - t0), write: Float = knows ? 1.75 : 2.3, hold = write + (knows ? 0.3 : 0.6), end = hold + 0.5
+        gfx.roomLevel = t < hold ? 0.42 : 1
+        if t > end || (t > 0.5 && hands.contains { $0.want && now - $0.seen < 0.2 }) { helloAt = nil; arrive(now); return }
+        let f = angles(helloFrom.forward), at = head.position + direction(f.yaw, 0.06) * 1.2, go = ramp(t, hold, end), n = clamp((t - 0.25) / (write - 0.25), 0, 1), along = n * n * (3 - 2 * n) * 0.35 + n * 0.65
+        guard let ink else { return }
+        var u = QuadU(); let w: Float = 0.74 * (1 - 0.35 * go); u.size = V4(w, w * Float(Ink5.h) / Float(Ink5.w) * (1 - 0.86 * go), 0, 11); u.look.x = ramp(t, 0.1, 0.4) * (1 - ramp(t, hold + 0.22, end)); u.extra = V4(0, along * 1.01, Ink5.x(along), 0); u.hover.x = n < 1 ? 1 : 0; u.hoverFix = V4(0, 0, 0, 0)
+        out.append(Quad(u: u, model: M4(at: at, facing: head.position), tex: ink))
     }
-    private func ramp(_ t: Float, _ a: Float, _ b: Float) -> Float { let x = clamp((t - a) / max(0.001, b - a), 0, 1); return x * x * (3 - 2 * x) }
+    /// home, or setup the first time, opening out of the hello
+    private func arrive(_ now: Double) {
+        if knows { by["setup"]!.open = false; afterSetup = []; tracing = false; dockAt = head.position; by["dock"]!.home.x = angles(head.forward).yaw }
+        let p = by[knows ? "home" : "setup"]!; quiet = true; if p.id == "home" { show("home", true) } else { p.open = true; place(p); p.repaint(set) }; quiet = false
+        let f = angles(helloFrom.forward); p.pos = head.position + direction(f.yaw, 0.06) * 1.2; p.shownPos = p.pos; p.facing = head.position; p.pinAt = nil
+        p.unfoldAt = now; p.pop = 1; p.popSpeed = 0; p.fade = 1; frontId = p.id; tick(.unfold)
+    }
+    /// how far a window has opened: how tall it is, how far its sides are still folded in, and how much of what's on it shows
+    func unfold(_ p: Panel, _ u: inout QuadU, _ now: Double) {
+        guard let t0 = p.unfoldAt else { return }; let t = Float(now - t0); if t > 1.25 { p.unfoldAt = nil; p.openedAt = now; return }
+        func spring(_ t: Float, _ k: Float, _ bounce: Float) -> Float { t <= 0 ? 0 : 1 - expf(-k * t) * (cosf(bounce * t) + k / bounce * sinf(bounce * t)) }
+        let tall = clamp(spring(t, 9, 5), 0, 1.02), side = spring(t - 0.22, 7.5, 6.5)
+        u.size.y = max(0.012, p.h * tall); u.size.z = min(u.size.z, u.size.y / 2); let a = 1.62 * (1 - side); u.more.x = abs(a) < 0.002 ? 0.002 : a; u.more.y = 1 - ramp(t, 0.5, 0.95); u.look.x = ramp(t, 0, 0.12)
+    }
+    func ramp(_ t: Float, _ a: Float, _ b: Float) -> Float { let x = clamp((t - a) / max(0.001, b - a), 0, 1); return x * x * (3 - 2 * x) }
 
     /// fine lines over your fingers, so you learn where the phone thinks your hand is
     func trace(_ out: inout [Quad], _ now: Double) {
@@ -83,16 +84,8 @@ extension Stage {
         }
         func say(_ t: String, _ y: CGFloat) { p.text(t, L, y, 32, .regular, p.soft, max: R - L) }
 
-        if setupStep < 0 {   // welcome back
-            p.text("Welcome back", L, 100, 58, .light); say("This is how you left it. Still good?", 170)
-            let theme = Stage.match(set), rows = [("Look", theme), ("Eye spacing", "\(Int(set.eyeGap)) of 8"), ("Aim with", ["Fingertips", "Looking", "Trackpad"][min(2, max(0, set.aim))]), ("Pinch", "ease \(Int(set.easyPinch)) of 10"), ("Camera", set.lens == 1 ? "Seated, wider" : "Walk around"), ("Text", "size \(Int(set.textSize))")]
-            for (i, r) in rows.enumerated() { let x = i % 2 == 0 ? L : mid + 20, y = 262 + CGFloat(i / 2) * 120; p.text(r.0, x, y, 28, .regular, p.soft); p.text(r.1, x, y + 46, 40, .medium, max: mid - 110) }
-            p.button(CGRect(x: L, y: low, width: 400, height: 96), "Change something", size: 34) { [weak self] in self?.toStep(1) }
-            p.button(CGRect(x: R - 400, y: low, width: 400, height: 96), "All good", on: true, size: 36) { [weak self] in self?.finish() }
-            return
-        }
         for i in 1..<Stage.steps.count { p.dot(R - CGFloat(Stage.steps.count - 1 - i) * 30 - 8, 92, i == setupStep ? 9 : 5, i <= setupStep ? p.accent : p.soft) }
-        p.text(Stage.steps[min(setupStep, Stage.steps.count - 1)], L, 96, 56, .light)
+        p.text(Stage.steps[max(0, min(setupStep, Stage.steps.count - 1))], L, 96, 56, .light)
         switch setupStep {
         case 0:
             p.text("Hold a hand up in front of you.", L, 230, 42, .medium); p.text("The dot sits at your fingertips. Put it on a button,", L, 300, 38, max: R - L); p.text("then tap your thumb and finger together.", L, 352, 38)
@@ -124,7 +117,7 @@ extension Stage {
             p.button(CGRect(x: L, y: 600, width: 520, height: 84), set.holdStill ? "Hold still to press: on" : "Hold still to press: off", on: set.holdStill, size: 31) { [weak self] in self?.set.holdStill.toggle() }
             back(); next()
         case 5:
-            for (i, t) in Theme.all.enumerated() {
+            for (i, t) in Theme.all.prefix(6).enumerated() {
                 let w = (R - L - 40) / 3, r = CGRect(x: L + CGFloat(i % 3) * (w + 20), y: 156 + CGFloat(i / 3) * 140, width: w, height: 122)
                 p.button(r, "", on: Stage.match(set) == t.name, radius: 30) { [weak self] in guard let self else { return }; t.apply(&self.set); self.drawChips(); self.redrawAll() }
                 p.text(t.name, r.minX + 30, r.minY + 42, 36); for (j, c) in [t.glass, t.button, t.pointer, t.accent].enumerated() { p.dot(r.minX + 42 + CGFloat(j) * 42, r.minY + 88, 13, Palette.at(c).ui()) }
@@ -134,7 +127,7 @@ extension Stage {
         case 6:
             p.text(triedPalm ? "That's it. Same again closes them." : "Try it. Look at your open palm, then pinch.", L, 196, 42, .medium, triedPalm ? p.accent : p.ink, max: R - L)
             say("That opens your controls. They stay where they open until you close them.", 258)
-            for (i, l) in [("Hold the bar under a window", "move it"), ("Pull a corner", "change its size"), ("The square beside the bar", "lay it flat on a wall"), ("Pinch and drag a page", "scroll it")].enumerated() { let y = 350 + CGFloat(i) * 82; p.text(l.0, L, y, 36, .medium); p.text(l.1, R, y, 33, .regular, p.soft, align: 2) }
+            for (i, l) in [("Pinch and drag a window", "move it from anywhere"), ("Pull a corner", "change its size"), ("The square beside the bar", "lay it flat on a wall"), ("Look just under a window", "its buttons come out")].enumerated() { let y = 350 + CGFloat(i) * 82; p.text(l.0, L, y, 36, .medium); p.text(l.1, R, y, 33, .regular, p.soft, align: 2) }
             back(); next()
         default:
             p.text("It's all saved on this phone.", L, 230, 42, .medium); say("Next time it checks with you first, so you won't redo this.", 310); say("Change anything in Settings, More, Run setup again.", 358)
@@ -143,6 +136,6 @@ extension Stage {
     }
     /// which theme your colors are, or your own mix
     static func match(_ s: Settings) -> String {
-        Theme.all.first { $0.glass == s.glassColor && $0.button == s.buttonColor && $0.pointer == s.pointerColor && $0.text == s.textColor && $0.accent == s.accentColor }?.name ?? "Your own mix"
+        Theme.all.first { $0.glass == s.glassColor && $0.button == s.buttonColor && $0.pointer == s.pointerColor && $0.text == s.textColor && $0.accent == s.accentColor && $0.edge == s.edge && abs($0.blur - s.glassBlur) < 0.1 }?.name ?? "Your own mix"
     }
 }

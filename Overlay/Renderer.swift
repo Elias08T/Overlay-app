@@ -29,6 +29,8 @@ final class Renderer {
     private var raw: MTLTexture?, past: [MTLTexture] = [], pastAt = 0, pastHead: M4?, pastLens = V4(0, 0, 0, 0)
     /// fewer extras, when the phone is hot
     var light = false
+    /// how long the graphics chip takes for one picture, in seconds
+    private(set) var cost = 0.0
     /// how grainy the camera is, and how far your head has turned since its last picture
     var grain: Float = 0.03, turn = matrix_identity_float4x4
     var place = V4(0, 0, 0, -1), placeInfo = V4(2.6, 3, 0, 0), placeTex: MTLTexture?
@@ -205,7 +207,7 @@ final class Renderer {
             eyes(e, W, H, px, split, shot, quads, s, flipped, room, blurred); e.endEncoding()
         }
         if let want = wantView { wantView = nil; picture(of: shot, quads, s, flipped, room, blurred, cb, want) }
-        cb.addCompletedHandler { _ in _ = keep.count }
+        cb.addCompletedHandler { [weak self] b in _ = keep.count; let t = b.gpuEndTime - b.gpuStartTime; DispatchQueue.main.async { if let self, t > 0 { self.cost += (t - self.cost) * 0.05 } } }
         cb.present(drawable); cb.commit()
     }
 
@@ -242,7 +244,7 @@ final class Renderer {
             for q in quads {
                 var v = q.u; v.mvp = seen * q.model
                 if v.size.w == 5 || v.size.w == 8 { let p = q.model.inverse.move(head.move(V3(ip, 0, 0))); v.eye = V4(p.x, p.y, p.z, 0) }
-                let slices = v.bend.x > 0.0001 ? 36 : 1; v.bend.w = Float(slices)
+                let slices = v.bend.x > 0.0001 || v.size.w < 2 && abs(v.more.x) > 0.0005 ? 36 : 1; v.bend.w = Float(slices)
                 e.setVertexBytes(&v, length: MemoryLayout<QuadU>.stride, index: 1)
                 e.setFragmentBytes(&v, length: MemoryLayout<QuadU>.stride, index: 1)
                 e.setFragmentTexture((k > 0 ? q.right ?? q.tex : q.tex) ?? blank, index: 3); e.setVertexTexture(q.tex ?? blank, index: 3)
