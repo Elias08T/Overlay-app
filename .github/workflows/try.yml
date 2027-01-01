@@ -4,7 +4,7 @@ permissions: { contents: write }
 concurrency: { group: try, cancel-in-progress: true }
 jobs:
   try:
-    strategy: { fail-fast: false, matrix: { os: [macos-15-intel, macos-26] } }
+    strategy: { fail-fast: false, matrix: { os: [macos-26, macos-15, macos-latest] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
