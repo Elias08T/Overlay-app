@@ -15,6 +15,7 @@ struct HandSample {
     var nib = V3(0, 0, -1)  // between the thumb and finger, where a pencil is held
     var reach: Float = 0.9  // how far the finger is from its own knuckle. Close to 0 in a fist
     var span: Float = 0.9   // how far the thumb is from that knuckle
+    var finger: V3? = nil   // the pointing fingertip by itself
     var time: Double
 }
 
@@ -67,7 +68,7 @@ final class HandReader {
                               face: (a.x * b.y - a.y * b.x) / (size * size) * side,
                               open: tips.map { d($0, wrist) }.reduce(0, +) / 4 / size,
                               thumbTo: tips.map { d(thumb, $0) / size },
-                              tips: zip(tips, mids).map { ray($0 + ($0 - $1) * 1.1) }, joints: bones(p, ray), nib: ray((thumb + index) / 2), reach: d(index, im) / size, span: d(thumb, im) / size, time: s.time)
+                              tips: zip(tips, mids).map { ray($0 + ($0 - $1) * 1.1) }, joints: bones(p, ray), nib: ray((thumb + index) / 2), reach: d(index, im) / size, span: d(thumb, im) / size, finger: ray(index + (index - mids[0]) * 0.35), time: s.time)
         }
     }
 }
@@ -82,6 +83,8 @@ final class Hand {
     var gap: Float = 1, base: Float = 0.9, low: Float = 1, closing: Float = 0, count = 0, loose = 0, armed = false, freeAt = -10.0
     var want = false, pinched = false, palm = false, palmAt = 0.0, palmPinch = false, flips: [Double] = [], touch = -1, over = ""
     var tips = [V3](repeating: V3(0, 0, -1), count: 4), joints: [V3] = [], nib = V3(0, 0, -1), nibSpeed = V3(0, 0, 0)
+    // tapping with one finger, like on a real keyboard
+    var finger = V3(0, 0, -1), fingerSpeed = V3(0, 0, 0), track: [(t: Double, yaw: Float, pitch: Float, size: Float)] = [], tapped: V3?, tapAt = -10.0, fingerOff = V3(0, 0, 0)
     // the dot
     var yaw: Float = 0, pitch: Float = 0, lastYaw: Float = 0, lastPitch: Float = 0, aimedAt = -10.0, pace: Float = 0, sticky = false
     var visible = false, at: Float = 1.1, press: Float = 0, show: Float = 0, small: Float = 1
@@ -114,6 +117,11 @@ final class Hand {
             nibSpeed += ((s.nib - nib) / dt - nibSpeed) * a(1.6); nib = simd_normalize(nib + (s.nib - nib) * a(2.4 + simd_length(nibSpeed) * 16))
             size += (s.size - size) * 0.2; side += (s.side - side) * 0.06
         }
+        let fg = s.finger ?? s.nib
+        if fresh { finger = fg; fingerSpeed = V3(0, 0, 0); track = []; tapped = nil }
+        else { fingerSpeed += ((fg - finger) / dt - fingerSpeed) * a(2); finger = simd_normalize(finger + (fg - finger) * a(2.6 + simd_length(fingerSpeed) * 16)) }
+        let fa = angles(fg); track.append((s.time, fa.yaw, fa.pitch, s.size)); track.removeAll { s.time - $0.t > 0.6 }
+        if now - tapAt > 0.17, let d = Hand.tap(track) { tapped = d; tapAt = now; track.removeFirst(track.count - 1) }
         seen = now; took = s.time
         face += (s.face * (side * s.side < 0 ? -1 : 1) - face) * 0.35
         let sg = face > (sign == 1 ? 0.12 : 0.26) ? 1 : face < (sign == -1 ? -0.06 : -0.16) ? -1 : 0
@@ -122,7 +130,7 @@ final class Hand {
         gap += (s.gap - gap) * (fresh ? 1 : 0.7)
         base = max(gap, max(0.7, base - dt * 0.16))
         let on = Hand.touches(base, easy), fist = s.reach < 0.3 && s.span < 0.3
-        closing = clamp((base - gap) / max(0.05, base - on), 0, 1)
+        closing = clamp((base - gap) / max(0.05, base - on), 0, 1); if closing < 0.25 { let raw = (s.finger ?? s.nib) - s.dir; fingerOff += (raw - fingerOff) * (fresh ? 1 : a(5)) }
         // the dot learns where your fingertips are while they're open, and holds still while they close
         if !pinched, !want, gap > on * 1.25, gap - was > -0.03 { off += ((s.nib - dir) - off) * a(0.9) }
         if gap > on * 1.3, !fist { armed = true }
@@ -131,6 +139,33 @@ final class Hand {
             if gap < max(on * 1.3, low * 1.5 + 0.06) { loose = 0; want = true } else { loose += 1; if loose > (drag == nil ? 1 : 2) { want = false; loose = 0 } }
         } else if gap < on, armed, !fist { count += 1; if gap < on * 0.72 || count > 1 { want = true; low = gap; loose = 0; count = 0 } } else { count = 0 }
         tips = s.tips; if !s.joints.isEmpty { joints = s.joints }
+    }
+    /// A tap is a quick dip of the fingertip, or a quick push away from you, that comes back up. Gives where it was aimed.
+    static func tap(_ k: [(t: Double, yaw: Float, pitch: Float, size: Float)]) -> V3? {
+        guard k.count > 4, let c = k.last else { return nil }
+        func calm(_ i: Int) -> (Float, Float)? {   // where it hovered just before
+            let w = k[...i].filter { k[i].t - $0.t < 0.1 }; guard w.count > 2, k[i].t - w[0].t > 0.045 else { return nil }
+            let y = w.map { $0.yaw }.reduce(0, +) / Float(w.count), p = w.map { $0.pitch }.reduce(0, +) / Float(w.count)
+            return w.allSatisfy { abs($0.yaw - y) < 0.012 && abs($0.pitch - p) < 0.012 } ? (y, p) : nil
+        }
+        let near = k.indices.filter { c.t - k[$0].t < 0.44 }
+        // the bottom of the dip, then back up to where the finger started down from
+        if let low = k.indices.filter({ c.t - k[$0].t < 0.2 }).min(by: { k[$0].pitch < k[$1].pitch }) {
+            var top = low, rose = k[low].t, j = low - 1
+            while j >= 0, k[low].t - k[j].t < 0.3 {
+                let p = k[j].pitch; if p > k[top].pitch + max(0.0015, (k[top].pitch - k[low].pitch) * 0.06) { top = j; rose = k[j].t } else if rose - k[j].t > 0.035 { break }; j -= 1
+            }
+            let dip = k[top].pitch - k[low].pitch, up = c.pitch - k[low].pitch
+            if dip > 0.019, dip < 0.13, up > max(0.006, dip * 0.35), k[low].t - k[top].t < 0.28, abs(k[low].yaw - k[top].yaw) < dip * 0.9 + 0.01 {
+                // the key you were over. If you came down on it in one sweep, the key you landed on
+                if let q = calm(top) { return direction(q.0, q.1) }; return direction(k[low].yaw, k[low].pitch + dip * 0.12)
+            }
+        }
+        if let low = near.min(by: { k[$0].size < k[$1].size }), let top = near.filter({ $0 < low }).max(by: { k[$0].size < k[$1].size }) {
+            let push = 1 - k[low].size / max(0.01, k[top].size), back = c.size / max(0.01, k[top].size) - 1 + push
+            if push > 0.085, push < 0.4, back > push * 0.45, abs(k[low].pitch - k[top].pitch) < 0.03, abs(k[low].yaw - k[top].yaw) < 0.03, let q = calm(top) { return direction(q.0, q.1) }
+        }
+        return nil
     }
     /// how close thumb and finger have to be to count as touching
     static func touches(_ base: Float, _ easy: Float) -> Float { clamp(base * (0.33 + easy * 0.018), 0.25 + easy * 0.014, 0.6) }

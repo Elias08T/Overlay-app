@@ -196,6 +196,40 @@ final class Camera: NSObject, ARSessionDelegate, AVCaptureVideoDataOutputSampleB
             self.lock.unlock()
         }
     }
+    /// How far your head has turned since a picture was taken, up to the moment you'll see it. The motion sensor is much quicker than the camera.
+    func turned(since t: Double, by end: Double) -> M4 {
+        lock.lock(); let s = spins, f = flipped; lock.unlock()
+        guard let b = s.last, t > 0, end - t < 0.25, abs(b.0 - t) < 0.3, let i = s.lastIndex(where: { $0.0 <= t }), i + 1 < s.count || i == s.count - 1 else { return matrix_identity_float4x4 }
+        let q0 = i + 1 < s.count ? simd_slerp(s[i].1, s[i + 1].1, Float((t - s[i].0) / max(1e-4, s[i + 1].0 - s[i].0))) : s[i].1
+        var q = q0.inverse * b.1
+        // a little further, at the speed you're turning now
+        if let a = s.last(where: { b.0 - $0.0 > 0.025 }) { let r = a.1.inverse * b.1, v = Camera.spun(r) / Float(b.0 - a.0), on = v * Float(min(0.045, max(0, end - b.0))), n = simd_length(on); if n > 1e-5 { q = q * simd_quatf(angle: n, axis: on / n) } }
+        var v = Camera.spun(q); let n = simd_length(v); if n < 1e-5 { return matrix_identity_float4x4 }
+        if n > 0.14 { v *= 0.14 / n }; if f { v.x = -v.x; v.y = -v.y }
+        let m = simd_length(v); return M4(simd_quatf(angle: m, axis: v / m))
+    }
+    private static func spun(_ q: simd_quatf) -> V3 { let s: Float = q.real < 0 ? -1 : 1, v = q.imag * s, n = simd_length(v); return n < 1e-6 ? V3(0, 0, 0) : v / n * (2 * atan2f(n, q.real * s)) }
+
+    /// how grainy this camera's picture is right here, learned from the picture itself. 0 is perfectly clean
+    private(set) var grain: Float = 0.03
+    private var seenCount = 0
+    func startGrain(_ g: Float) { grain = g }
+    private func learnGrain(_ p: CVPixelBuffer) {
+        seenCount += 1; guard seenCount % 30 == 1 else { return }
+        CVPixelBufferLockBaseAddress(p, .readOnly); defer { CVPixelBufferUnlockBaseAddress(p, .readOnly) }
+        guard let a = CVPixelBufferGetBaseAddressOfPlane(p, 0) else { return }
+        if let g = Camera.grain(a.assumingMemoryBound(to: UInt8.self), CVPixelBufferGetWidthOfPlane(p, 0), CVPixelBufferGetHeightOfPlane(p, 0), CVPixelBufferGetBytesPerRowOfPlane(p, 0)) { grain += (g - grain) * (seenCount < 200 ? 0.35 : 0.1) }
+    }
+    /// Flat spots should be perfectly flat. Whatever is left over there is grain. Taking the middle value ignores edges and patterns.
+    static func grain(_ m: UnsafePointer<UInt8>, _ w: Int, _ h: Int, _ row: Int) -> Float? {
+        var all: [Int] = []; all.reserveCapacity(3000)
+        for y in stride(from: 8, to: h - 8, by: max(1, h / 48)) { for x in stride(from: 8, to: w - 8, by: max(1, w / 64)) {
+            func v(_ i: Int, _ j: Int) -> Int { Int(m[(y + j * 2) * row + x + i * 2]) }
+            let c = v(0, 0); if c < 6 || c > 249 { continue }
+            all.append(abs(v(-1, -1) + v(1, -1) + v(-1, 1) + v(1, 1) - 2 * (v(0, -1) + v(0, 1) + v(-1, 0) + v(1, 0)) + 4 * c))
+        } }
+        guard all.count > 300 else { return nil }; all.sort(); return Float(all[all.count / 2]) / (0.6745 * 6 * 255)
+    }
     /// how much you are moving about, 0 is still
     private(set) var shake: Float = 0
     private func spin(at t: Double) -> simd_quatf? {
@@ -211,7 +245,7 @@ final class Camera: NSObject, ARSessionDelegate, AVCaptureVideoDataOutputSampleB
         if !settled { var h = lastHead; if flipped { h = h * M4(simd_quatf(angle: .pi, axis: V3(0, 0, 1))) }; let s = Shot(pixels: p, lens: lens, aspect: aspect, head: h, time: time, wide: isWide, depth: depth); lock.lock(); latest = s; lock.unlock(); return }
         if needBase { let b = lastHead.level * raw.level.inverse; lock.lock(); base = b; lock.unlock(); needBase = false }
         var head = base * raw
-        lastHead = head
+        lastHead = head; learnGrain(p)
         if flipped { head = head * M4(simd_quatf(angle: .pi, axis: V3(0, 0, 1))) }
         let s = Shot(pixels: p, lens: lens, aspect: aspect, head: head, time: time, wide: isWide, depth: depth)
         lock.lock(); latest = s; lock.unlock()

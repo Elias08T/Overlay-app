@@ -3,11 +3,15 @@
 A mixed reality desk for an iPhone in a VR viewer. Your real room, with glass windows floating in it that you work with your hands.
 
 - Windows that lie flat on your real walls, sit behind real furniture, and stay put when you walk
-- Browser, Claude, notes, photos, video, calendar, clock and timer
+- A keyboard you tap with one finger, no pinching needed
+- Browser with tabs, Claude, notes, photos, video, calendar, clock and timer
 - Your Windows laptop's screen, with its mouse and keyboard, over your own Wi-Fi
 - A dot at your fingertips. Pinch to press, hold the bar to move a window, look at your palm and pinch for your controls
 - Starfall, a game you play with your hands, and a hub for cloud games
 - Curved cinema screen for your videos, flat or 3D, with a glow that spills into the room
+- A theater, a night lake or the stars to watch in
+- Sign in with the phone out of the viewer, on your real keyboard
+- Learns how grainy your camera is and cleans up the picture, and keeps the room in step when you turn your head
 - Lens correction you tune to your own viewer
 - Write in the air, leave notes around the room, and end a sum with = to solve it
 - A portal into space, real 360 places, and 3D print files at their real size
@@ -27,7 +31,7 @@ You are looking at a camera picture. It is a little late and it doesn't show eve
 
 ## Privacy
 
-The camera picture, your hands, your notes and your calendar stay on the phone. A picture of your view goes to Claude only if you attach it and press send. There are no accounts and no tracking.
+The camera picture, your hands, your notes and your calendar stay on the phone. A picture of your view goes to Claude only if you attach it and press send. There are no accounts and no tracking. The browser checks whether a page shows a password box so it can offer to pause. It never reads what you type.
 
 ## Credits
 

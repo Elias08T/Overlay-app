@@ -2,7 +2,7 @@ import MetalKit
 import MetalPerformanceShaders
 import simd
 
-struct EyeU { var vp = V4(0, 0, 1, 1), tanv = V4(1, 1, 1, 0), grade = V4(1, 0, 1, 0.5), cam = V4(0.5, 0.5, 0.5, 0.5), misc = V4(1, 0, 0, 0), pano = V4(6.28, 3.14, 1, 0), depth = V4(0, 0.85, 0.14, 0), mem = V4(0, 0, 0, 2.5), night = V4(0, 0, -1.4, 0), who = V4(0, 0, 0, 0), head = matrix_identity_float4x4 }
+struct EyeU { var vp = V4(0, 0, 1, 1), tanv = V4(1, 1, 1, 0), grade = V4(1, 0, 1, 0.5), cam = V4(0.5, 0.5, 0.5, 0.5), misc = V4(1, 0, 0, 0), pano = V4(6.28, 3.14, 1, 0), depth = V4(0, 0.85, 0.14, 0), mem = V4(0, 0, 0, 2.5), night = V4(0, 0, -1.4, 0), who = V4(0, 0, 0, 0), place = V4(0, 0, 0, -1), placeInfo = V4(2.6, 3, 0, 0), see = V4(1, 0.6, 0.5, 0), head = matrix_identity_float4x4, turn = matrix_identity_float4x4 }
 struct QuadU { var mvp = matrix_identity_float4x4, size = V4(1, 1, 0, 0), look = V4(1, 0, 0, 0.5), tint = V4(1, 1, 1, 0.5), hover = V4(0, 0, 0, 0), uv = V4(1, 0.5, 0.5, 1), extra = V4(1, 0, 0, 0), color = V4(1, 1, 1, 0), hoverFix = V4(0.6, 0, 0, 0), hit = V4(0, 0, 0, 0), hitColor = V4(1, 1, 1, 0), eye = V4(0, 0, 1, 0), more = V4(0, 0, 0, 0.1), bend = V4(0, 0, 0, 1) }
 struct WarpU { var mid = V4(0, 0, 0, 0), lens = V4(0, 0, 0, 0), area = V4(0, 0, 0, 0) }
 struct MemU { var unhead = matrix_identity_float4x4, cam = V4(0, 0, 0, 0), mem = V4(0, 0, 0, 2.5), more = V4(1, 0, 1, 0) }
@@ -23,6 +23,12 @@ final class Renderer {
     private var lastTime = -1.0
     private var scene: MTLTexture?, sceneDeep: MTLTexture?
     /// real maps for the planets, their ring and the stars
+    /// the place you watch in: which one, how much of it shows, which way the screen is, how high the floor is
+    /// fewer extras, when the phone is hot
+    var light = false
+    /// how grainy the camera is, and how far your head has turned since its last picture
+    var grain: Float = 0.03, turn = matrix_identity_float4x4
+    var place = V4(0, 0, 0, -1), placeInfo = V4(2.6, 3, 0, 0), placeTex: MTLTexture?
     var planet: MTLTexture?, ring: MTLTexture?, sky: MTLTexture?
     var photo: MTLTexture?, photoMix: Float = 0, photoInfo = V4(6.28, 3.14, 1, 0), night: Float = 0, nightReach: Float = 0, floorY: Float = -1.4, pictureOn: Float = 0, roomLevel: Float = 1
     /// set this to get one picture of what you see, windows and all
@@ -44,7 +50,7 @@ final class Renderer {
             }
             return try? d.makeRenderPipelineState(descriptor: p)
         }
-        guard let a = pipe("fullV", "rgbF", blend: false, depth: false), let b = pipe("fullV", "backF", blend: false), let c = pipe("quadV", "quadF", blend: true), let m = pipe("fullV", "memF", blend: true, depth: false), let k = pipe("meshV", "meshF", blend: true), let wp = pipe("fullV", "warpF", blend: false) else { return nil }
+        guard let a = pipe("fullV", "rgbF", blend: false, depth: false), let b = pipe("backV", "backF", blend: false), let c = pipe("quadV", "quadF", blend: true), let m = pipe("fullV", "memF", blend: true, depth: false), let k = pipe("meshV", "meshF", blend: true), let wp = pipe("fullV", "warpF", blend: false) else { return nil }
         rgb = a; back = b; quad = c; learn = m; mesh = k; warp = wp
         let no = MTLDepthStencilDescriptor(); no.depthCompareFunction = .always; no.isDepthWriteEnabled = false
         let yes = MTLDepthStencilDescriptor(); yes.depthCompareFunction = .less; yes.isDepthWriteEnabled = true
@@ -74,8 +80,8 @@ final class Renderer {
         if let b = queue.makeCommandBuffer(), let e = b.makeBlitCommandEncoder() { e.generateMipmaps(for: t); e.endEncoding(); b.commit() }
         return t
     }
-    private func target(_ w: Int, _ h: Int, _ usage: MTLTextureUsage) -> MTLTexture? {
-        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)
+    private func target(_ w: Int, _ h: Int, _ usage: MTLTextureUsage, mips: Bool = false) -> MTLTexture? {
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: mips)
         d.usage = usage; d.storageMode = .private
         return device.makeTexture(descriptor: d)
     }
@@ -98,7 +104,7 @@ final class Renderer {
         guard s.time != lastTime, let ty = plane(s.pixels, 0, .r8Unorm), let tc = plane(s.pixels, 1, .rg8Unorm), let y = CVMetalTextureGetTexture(ty), let c = CVMetalTextureGetTexture(tc) else { return }
         lastTime = s.time
         if room == nil || room!.width != y.width || room!.height != y.height {
-            room = target(y.width, y.height, [.renderTarget, .shaderRead])
+            room = target(y.width, y.height, [.renderTarget, .shaderRead], mips: true)
             small = target(320, max(8, 320 * y.height / y.width), [.renderTarget, .shaderRead])
             blurred = target(320, max(8, 320 * y.height / y.width), [.shaderWrite, .shaderRead])
         }
@@ -110,6 +116,7 @@ final class Renderer {
             var full = V4(1, 0, 0, 0); e.setFragmentBytes(&full, length: MemoryLayout<V4>.stride, index: 0)
             e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3); e.endEncoding()
         }
+        if let r = room, let e = cb.makeBlitCommandEncoder() { e.generateMipmaps(for: r); e.endEncoding() }   // softer copies, so glass blurs smoothly
         if let a = small, let b = blurred { gauss.encode(commandBuffer: cb, sourceTexture: a, destinationTexture: b) }
         let td = shot(depth: s)
         real = td.flatMap { CVMetalTextureGetTexture($0) }; keepDepth = td
@@ -189,6 +196,7 @@ final class Renderer {
     static func halfView(_ s: Settings, _ split: Bool) -> Float { tanf((split ? 78 : 62) * .pi / 360) / (s.roomSize / 10) }
     static func shift(_ s: Settings, _ k: Float, _ px: Float) -> Float { -k * (14 - (s.eyeGap - 3) * 4) * px }
     private func eyes(_ e: MTLRenderCommandEncoder, _ W: Float, _ H: Float, _ px: Float, _ split: Bool, _ shot: Shot, _ quads: [Quad], _ s: Settings, _ flipped: Bool, _ room: MTLTexture, _ blurred: MTLTexture, _ grow: Float = 1) {
+        let head = shot.head * turn
         for k in (split ? [Float(-1), 1] : [0]) {
             let w = split ? W / 2 : W, x = k > 0 ? w : 0, shift = split ? Renderer.shift(s, k, px) : 0
             let th = Renderer.halfView(s, split) * grow, tw = th * w / H, ip = k * 0.032
@@ -199,32 +207,33 @@ final class Renderer {
             u.cam = shot.lens
             u.misc = V4(flipped ? -1 : 1, photoMix, split ? s.edgeFade * 0.2 : 0, pictureOn)
             u.pano = photoInfo
-            u.head = shot.head; u.who.x = k > 0 ? 1 : 0
+            u.head = head; u.turn = turn; u.who.w = grain; u.who.x = k > 0 ? 1 : 0; u.who.z = sky != nil ? 1 : 0; u.place = place; u.placeInfo = placeInfo; u.see = V4(s.contrast / 10, s.grain / 10, s.crisp / 10, light ? 1 : 0)
             let solid = real != nil && s.solid && photoMix < 0.5 && !shot.wide
             u.depth.x = solid ? 1 : 0; u.night = V4(real != nil && !shot.wide && photoMix < 0.5 ? night : 0, nightReach, floorY, 0); u.depth.w = s.fill && memory != nil ? 1 : 0; u.mem = V4(memAt.x, memAt.y, memAt.z, memFar)
             e.setScissorRect(MTLScissorRect(x: Int(x), y: 0, width: max(1, min(Int(w), Int(W) - Int(x))), height: Int(H)))
             e.setViewport(MTLViewport(originX: Double(x + shift), originY: 0, width: Double(w), height: Double(H), znear: 0, zfar: 1))
             e.setDepthStencilState(flat); e.setRenderPipelineState(back)
             e.setFragmentBytes(&u, length: MemoryLayout<EyeU>.stride, index: 0)
+            e.setVertexBytes(&u, length: MemoryLayout<EyeU>.stride, index: 0); e.setVertexTexture(placeTex ?? blank, index: 3)
             e.setFragmentTexture(room, index: 0); e.setFragmentTexture(blurred, index: 1); e.setFragmentTexture(photo ?? blank, index: 2); e.setFragmentTexture(real ?? noDepth, index: 4); e.setFragmentTexture(memory ?? blank, index: 5)
             e.setFragmentTexture(planet ?? blank, index: 6); e.setFragmentTexture(ring ?? blank, index: 7); e.setFragmentTexture(sky ?? blank, index: 8)
             e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             // depth is not needed: windows are drawn far to near
             let proj = M4(V4(1 / tw, 0, 0, 0), V4(0, 1 / th, 0, 0), V4(0, 0, 0, -1), V4(0, 0, 0.05, 0))
             let near = M4(V4(1 / tw, 0, 0, 0), V4(0, 1 / th, 0, 0), V4(0, 0, -1.0017, -1), V4(0, 0, -0.050083, 0))   // 5 cm to 30 m
-            let seen = proj * (shot.head * M4(at: V3(ip, 0, 0))).inverse
+            let seen = proj * (head * M4(at: V3(ip, 0, 0))).inverse
             e.setRenderPipelineState(quad)
             for q in quads {
                 var v = q.u; v.mvp = seen * q.model
-                if v.size.w == 5 || v.size.w == 8 { let p = q.model.inverse.move(shot.head.move(V3(ip, 0, 0))); v.eye = V4(p.x, p.y, p.z, 0) }
+                if v.size.w == 5 || v.size.w == 8 { let p = q.model.inverse.move(head.move(V3(ip, 0, 0))); v.eye = V4(p.x, p.y, p.z, 0) }
                 let slices = v.bend.x > 0.0001 ? 36 : 1; v.bend.w = Float(slices)
                 e.setVertexBytes(&v, length: MemoryLayout<QuadU>.stride, index: 1)
                 e.setFragmentBytes(&v, length: MemoryLayout<QuadU>.stride, index: 1)
-                e.setFragmentTexture((k > 0 ? q.right ?? q.tex : q.tex) ?? blank, index: 3)
+                e.setFragmentTexture((k > 0 ? q.right ?? q.tex : q.tex) ?? blank, index: 3); e.setVertexTexture(q.tex ?? blank, index: 3)
                 e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 2 * (slices + 1))
             }
             if let t = standing {
-                var v = MeshU(); v.mvp = near * (shot.head * M4(at: V3(ip, 0, 0))).inverse * t.model; v.turn = t.turn; v.color = t.color; v.cut = t.cut
+                var v = MeshU(); v.mvp = near * (head * M4(at: V3(ip, 0, 0))).inverse * t.model; v.turn = t.turn; v.color = t.color; v.cut = t.cut
                 e.setDepthStencilState(deep); e.setRenderPipelineState(mesh); e.setFrontFacing(.counterClockwise)
                 e.setVertexBuffer(t.solid.buffer, offset: 0, index: 0); e.setVertexBytes(&v, length: MemoryLayout<MeshU>.stride, index: 1); e.setFragmentBytes(&v, length: MemoryLayout<MeshU>.stride, index: 1)
                 e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: t.solid.count)

@@ -27,7 +27,7 @@ extension Stage {
         let w = (p.w - 120 - 44) / 3, h: CGFloat = 288
         for (i, q) in Stage.hub.enumerated() {
             let r = CGRect(x: 60 + CGFloat(i % 3) * (w + 22), y: 146 + CGFloat(i / 3) * (h + 22), width: w, height: h)
-            p.button(r, "", on: i == 0, radius: 44) { [weak self] in self?.play(i) }
+            p.button(r, "", radius: 44) { [weak self] in self?.play(i) }
             p.symbol(q.1, r.midX, r.minY + 96, 78, i == 0 ? p.accent : p.ink)
             p.text(q.0, r.midX, r.minY + 182, 42, .semibold, align: 1, max: w - 40); p.text(q.2, r.midX, r.minY + 234, 29, .regular, p.soft, align: 1, max: w - 36)
         }
@@ -39,7 +39,7 @@ extension Stage {
         if i == 0 { startGame(); return }
         show("play", false)
         if q.3 == "film" { show("film", true); if playerOut == nil { banner("film", "No video yet", "Add one from the start screen.") } else if !cinemaOn { cinema() }; return }
-        show("web", true); browser.go(q.3); browser.live = true; by["web"]!.isMedia = true; typingTo = "web"
+        show("web", true); browser.open(q.3); typingTo = "web"
         if !cinemaOn { cinema() }
         if i < 4, GCController.controllers().contains(where: { $0.extendedGamepad != nil }) { padPlays = true; banner("gamecontroller.fill", "Your controller is playing the game", "Press Menu twice to get the dot back.") }
     }
@@ -59,7 +59,7 @@ extension Stage {
         p.button(CGRect(x: right + 10, y: 14, width: 190, height: b), eyes2 != nil ? "Spatial" : ["Flat", "3D side", "3D stack"][film3D], on: film3D > 0 || eyes2 != nil, size: 28) { [weak self] in guard let self, self.eyes2 == nil else { return }; self.film3D = (self.film3D + 1) % 3; UserDefaults.standard.set(self.film3D, forKey: "film3D"); self.redraw("filmbar") }
         p.button(CGRect(x: p.w - 18 - b, y: 14, width: b, height: b), "", on: cinemaOn, size: 34, symbol: "popcorn") { [weak self] in self?.cinema() }
     }
-    private func skip(_ s: Double) { let t = max(0, player.currentTime().seconds + s); player.seek(to: CMTime(seconds: t, preferredTimescale: 600)) }
+    func skip(_ s: Double) { let t = max(0, player.currentTime().seconds + s); player.seek(to: CMTime(seconds: t, preferredTimescale: 600)) }
     /// the shape of one eye's picture, once a 3D video is pulled apart
     func filmShape(_ raw: Float) -> Float { film3D == 1 && raw > 2.6 ? raw / 2 : film3D == 2 && raw < 1.2 ? raw * 2 : raw }
     /// keeps your place in the video

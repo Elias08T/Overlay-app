@@ -3,49 +3,83 @@ import simd
 
 /// The controls. Look at your palm and pinch to open or close them.
 extension Stage {
+    /// Laid out like the one on your phone. Point at anything and its name shows at the top.
     func drawCenter(_ p: Pen) {
-        let g: CGFloat = 24, M: CGFloat = 84, u = (p.w - M * 2 - g * 3) / 4
-        let f = DateFormatter(); f.dateFormat = set.clock24 ? "HH:mm" : "h:mm"; p.text(f.string(from: Date()), M, 88, 80, .light)
-        f.setLocalizedDateFormatFromTemplate("EEEMMMd"); p.text(f.string(from: Date()), p.w - M, 72, 32, .regular, p.soft, align: 2)
-        p.text(gear(), M, 150, 25, .regular, p.soft, max: p.w - M * 2)
-        let b = UIDevice.current.batteryLevel; if b >= 0 { p.text("\(Int((b * 100).rounded()))%", p.w - M, 112, 30, .medium, b <= 0.2 ? UIColor(red: 1, green: 0.45, blue: 0.4, alpha: 1) : p.ink, align: 2) }
-        // the four that never leave: brightness, text, windows, sound. Press the top half for more, the bottom half for less.
-        func tall(_ c: Int, _ icon: String, _ name: String, _ k: WritableKeyPath<Settings, Float>, _ lo: Float, _ hi: Float) {
-            let r = CGRect(x: M + CGFloat(c) * (u + g), y: 178, width: u, height: 330), v = CGFloat((set[keyPath: k] - lo) / (hi - lo)), shape = p.rounded(r, u * 0.34)
-            UIColor(white: 1, alpha: 0.14).setFill(); shape.fill()
-            p.c.saveGState(); shape.addClip(); UIColor(white: 1, alpha: 0.9).setFill(); UIBezierPath(rect: CGRect(x: r.minX, y: r.maxY - r.height * v, width: u, height: r.height * v)).fill(); p.c.restoreGState()
-            p.symbol(icon, r.midX, r.maxY - u * 0.34, u * 0.27, v > 0.22 ? UIColor(white: 0.12, alpha: 1) : .white)
-            p.text(name, r.midX, r.maxY + 28, 29, .medium, p.soft, align: 1)
-            // drag it like a slider, or tap the top half for more and the bottom half for less
-            for (i, d) in [Float(1), -1].enumerated() { p.hits.append(Hit(rect: CGRect(x: r.minX, y: r.minY + CGFloat(i) * r.height / 2, width: u, height: r.height / 2), repeats: false, action: { [weak self] in guard let self else { return }; self.set[keyPath: k] = clamp(self.set[keyPath: k] + d * (hi - lo) / 10, lo, hi); self.redrawAll() }, slide: { [weak self] v in guard let self else { return }; self.set[keyPath: k] = clamp(self.set[keyPath: k] - v.y * 0.5 * (hi - lo), lo, hi) })) }
-        }
-        tall(0, "sun.max", "Brightness", \.bright, 2, 14); tall(1, "textformat.size", "Text", \.textSize, 7, 20); tall(2, "macwindow", "Windows", \.windowSize, 6, 20); tall(3, "speaker.wave.2", "Sound", \.sounds, 0, 10)
-        let d: CGFloat = 158
-        func round(_ c: Int, _ r: Int, _ icon: String, _ name: String, on: Bool = false, _ a: @escaping () -> Void) {
-            let x = M + CGFloat(c) * (u + g) + (u - d) / 2, y = 584 + CGFloat(r) * 222
-            p.button(CGRect(x: x, y: y, width: d, height: d), "", on: on, size: 58, symbol: icon, radius: d / 2) { [weak self] in a(); self?.redraw("center") }
-            p.text(name, x + d / 2, y + d + 27, 29, .medium, p.soft, align: 1, max: u + 22)
+        let M: CGFloat = 44, g: CGFloat = 22, u = (p.w - M * 2 - g * 3) / 4, top: CGFloat = 112; centerNames = []
+        let f = DateFormatter(); f.dateFormat = set.clock24 ? "HH:mm" : "h:mm"; p.text(f.string(from: Date()), M + 8, 62, 46, .medium)
+        p.text(centerName.isEmpty ? gear() : centerName, p.w / 2 + 14, 62, centerName.isEmpty ? 24 : 36, centerName.isEmpty ? .regular : .medium, centerName.isEmpty ? p.soft : p.ink, align: 1, max: p.w - 360)
+        let b = UIDevice.current.batteryLevel; if b >= 0 { p.text("\(Int((b * 100).rounded()))%", p.w - M - 8, 62, 34, .medium, b <= 0.2 ? UIColor(red: 1, green: 0.45, blue: 0.4, alpha: 1) : p.ink, align: 2) }
+        func cell(_ c: Int, _ r: Int, _ w: Int = 1, _ h: Int = 1) -> CGRect { CGRect(x: M + CGFloat(c) * (u + g), y: top + CGFloat(r) * (u + g), width: CGFloat(w) * u + CGFloat(w - 1) * g, height: CGFloat(h) * u + CGFloat(h - 1) * g) }
+        func round(_ r: CGRect, _ icon: String, _ name: String, _ on: Bool = false, _ a: @escaping () -> Void) {
+            p.button(r, "", on: on, size: r.width * 0.38, symbol: icon, radius: r.width / 2) { [weak self] in a(); self?.redraw("center") }
+            if let h = p.hits.last { centerNames.append((h.rect, name)) }
         }
         func go(_ a: String) -> () -> Void { { [weak self] in self?.act(a) } }
-        round(0, 0, "keyboard", "Keyboard", on: by["keys"]?.open == true, go("keys")); round(1, 0, "pencil.and.scribble", "Write", on: by["board"]?.open == true, go("board")); round(2, 0, "plus.magnifyingglass", "Zoom", on: by["zoom"]?.open == true, go("zoom")); round(3, 0, handsOff ? "hand.raised.slash" : "hand.raised", "Hands off", on: handsOff, go("rest"))
-        round(0, 1, "rectangle.3.group", "See all", on: !spread.isEmpty, go("all")); round(1, 1, "eye.slash", "Hide all", go("hide")); round(2, 1, "scope", "Recenter", go("center")); round(3, 1, "camera.aperture", camera.lensNow == .walk ? "Walk" : "Wide", on: camera.lensNow == .wide, go("lens"))
-        round(0, 2, "captions.bubble", "Captions", on: captions, go("captions")); round(1, 2, "mic", "Voice", on: voice.on && !captions, go("talk")); round(2, 2, "slider.horizontal.3", "Settings", on: by["fit"]?.open == true, go("fit")); round(3, 2, "arrow.counterclockwise", "Fix screen") { [weak self] in self?.rescue() }
+        // two little groups
+        func four(_ c: Int, _ all: [(String, String, Bool, String)]) {
+            let r = cell(c, 0, 2, 2), pad: CGFloat = 20, d = (r.width - pad * 3) / 2; p.card(r, 62)
+            for (i, q) in all.enumerated() { round(CGRect(x: r.minX + pad + CGFloat(i % 2) * (d + pad), y: r.minY + pad + CGFloat(i / 2) * (d + pad), width: d, height: d), q.0, q.1, q.2, go(q.3)) }
+        }
+        four(0, [("keyboard", "Keyboard", by["keys"]?.open == true, "keys"), ("pencil.and.scribble", "Write", by["board"]?.open == true, "board"), ("mic", "Voice", voice.on && !captions, "talk"), ("captions.bubble", "Captions", captions, "captions")])
+        four(2, [("scope", "Recenter", false, "center"), ("rectangle.3.group", "See all windows", !spread.isEmpty, "all"), ("eye.slash", "Hide all windows", false, "hide"), ("plus.magnifyingglass", "Zoom", by["zoom"]?.open == true, "zoom")])
+        // the four that never leave: brightness, sound, text, windows. Drag like on your phone, or tap the top half for more and the bottom half for less.
+        func tall(_ c: Int, _ icon: String, _ name: String, _ k: WritableKeyPath<Settings, Float>, _ lo: Float, _ hi: Float) {
+            let r = cell(c, 2, 1, 2), v = CGFloat((set[keyPath: k] - lo) / (hi - lo)), shape = p.rounded(r, u * 0.36)
+            p.card(r, u * 0.36); p.c.saveGState(); shape.addClip(); UIColor(white: 1, alpha: 0.92).setFill(); UIBezierPath(rect: CGRect(x: r.minX, y: r.maxY - r.height * v, width: u, height: r.height * v)).fill(); p.c.restoreGState()
+            p.symbol(icon, r.midX, r.maxY - u * 0.36, u * 0.3, v > 0.2 ? UIColor(white: 0.14, alpha: 1) : .white)
+            for (i, d) in [Float(1), -1].enumerated() {
+                let q = CGRect(x: r.minX, y: r.minY + CGFloat(i) * r.height / 2, width: u, height: r.height / 2); centerNames.append((q, name))
+                p.hits.append(Hit(rect: q, repeats: false, action: { [weak self] in guard let self else { return }; self.set[keyPath: k] = clamp(self.set[keyPath: k] + d * (hi - lo) / 10, lo, hi); self.redrawAll() }, slide: { [weak self] v in guard let self else { return }; self.set[keyPath: k] = clamp(self.set[keyPath: k] - v.y * 0.5 * (hi - lo), lo, hi) }))
+            }
+        }
+        tall(0, "sun.max.fill", "Brightness", \.bright, 2, 14); tall(1, "speaker.wave.2.fill", "Sound", \.sounds, 0, 10); tall(2, "textformat.size", "Text size", \.textSize, 7, 20); tall(3, "macwindow", "Window size", \.windowSize, 6, 20)
+        round(cell(0, 4), handsOff ? "hand.raised.slash" : "hand.raised", "Hands off", handsOff, go("rest")); round(cell(1, 4), "camera.aperture", camera.lensNow == .walk ? "Walk lens" : "Wide lens", camera.lensNow == .wide, go("lens"))
+        round(cell(2, 4), "arrow.counterclockwise", "Fix the screen") { [weak self] in self?.rescue() }; round(cell(3, 4), "gearshape", "Settings", by["fit"]?.open == true, go("fit"))
+        var row = 5
+        if by["film"]?.open == true {   // what's playing
+            let r = cell(0, row, 4); p.card(r, u * 0.36); row += 1; let d = u - 36
+            p.text("Video", r.minX + 40, r.midY - 20, 36, .semibold); p.text(player.rate > 0 ? "Playing" : "Paused", r.minX + 40, r.midY + 24, 27, .regular, p.soft)
+            for (i, q) in [("gobackward.10", "Back 10 seconds", -10.0), (player.rate > 0 ? "pause.fill" : "play.fill", "Play or pause", 0), ("goforward.10", "Forward 10 seconds", 10)].enumerated() {
+                round(CGRect(x: r.maxX - 18 - CGFloat(3 - i) * d - CGFloat(2 - i) * 14, y: r.minY + 18, width: d, height: d), q.0, q.1) { [weak self] in guard let self else { return }; if q.2 == 0 { self.player.rate > 0 ? self.player.pause() : self.player.play() } else { self.skip(q.2) } }
+            }
+        }
         // what each finger does, if you turned that on
         guard set.shortcuts else { return }
-        let y = p.h - 88; UIColor(white: 1, alpha: 0.14).setFill(); UIBezierPath(rect: CGRect(x: M, y: y - 60, width: p.w - M * 2, height: 2)).fill()
+        let y = cell(0, row).minY
         for i in 2..<4 {
             let a = Stage.actions.first { $0.0 == set.fingers[i] } ?? Stage.actions[0], x = M + (CGFloat(i - 2) + 0.5) * (p.w - M * 2) / 2, hot = hands.contains { $0.palm && $0.touch == i }
-            p.symbol(a.2, x, y - 14, 40, hot ? p.accent : p.ink); p.text(["Index", "Middle", "Ring", "Pinky"][i], x, y + 40, 24, hot ? .semibold : .regular, hot ? p.accent : p.soft, align: 1)
+            p.symbol(a.2, x, y + 26, 40, hot ? p.accent : p.ink); p.text(["Index", "Middle", "Ring", "Pinky"][i], x, y + 78, 24, hot ? .semibold : .regular, hot ? p.accent : p.soft, align: 1)
         }
     }
-    /// Opens the controls in front of you and leaves them there until you close them. They never follow your hand.
+    /// how tall it needs to be for what's in it
+    private func centerSize(_ p: Panel) { p.h = 0.404 + (by["film"]?.open == true ? 0.0688 : 0) + (set.shortcuts ? 0.04 : 0) }
+    /// shows the name of what you're pointing at
+    func nameCenter() {
+        guard let p = by["center"], p.open else { return }
+        let n = p.hover.flatMap { r in centerNames.first { $0.0 == r }?.1 } ?? ""
+        if n != centerName { centerName = n; p.repaint(set) }
+    }
+    /// The emptiest nice spot near where you're looking: beside your windows, not on top of them, and inside your view.
+    func quietSpot(_ p: Panel, _ dist: Float) -> V3 {
+        let f = angles(head.forward), w = p.w * sizeOf(p) / max(0.01, p.pop) / dist / 2, h = p.h * sizeOf(p) / max(0.01, p.pop) / dist / 2
+        let o: [(Float, Float, Float, Float, Float)] = panels.filter { $0 !== p && ($0.open || $0.isDock && dockOn) && !["banner", "caption"].contains($0.id) }.map { q in
+            let r = q.pos - head.position, d = max(0.3, simd_length(r)), a = angles(r / d), k = sizeOf(q) / max(0.01, q.pop); return (a.yaw, a.pitch, q.w * k / d / 2, q.h * k / d / 2 + (q.barred ? 0.04 : 0), q.isDock ? 1.5 : 7)
+        }
+        var best = direction(f.yaw, clamp(f.pitch, -0.3, 0.3)), least: Float = 1e9
+        for i in -9...9 { for j in -4...4 {
+            let x = Float(i) * 0.075, y = clamp(f.pitch, -0.35, 0.35) + Float(j) * 0.08, yaw = f.yaw + x; var cost = abs(x) * 0.5 + abs(y - f.pitch) * 0.7 + max(0, abs(x) + w - 0.56) * 22 + max(0, abs(y - f.pitch) + h - 0.53) * 22
+            for q in o { let ox = min(w, q.2) * 2, a = max(0, min(ox, w + q.2 + 0.02 - abs(wrap(yaw - q.0)))), b = max(0, min(min(h, q.3) * 2, h + q.3 + 0.02 - abs(y - q.1))); cost += a * b / (4 * w * h) * q.4 }
+            if cost < least - 1e-4 { least = cost; best = direction(yaw, y) }
+        } }
+        return head.position + best * dist
+    }
+    /// Opens the controls in an empty spot near where you're looking, and leaves them there until you close them. They never follow your hand.
     func toggleCenter() {
         guard let p = by["center"], helloAt == nil else { return }
         if by["setup"]?.open == true { if setupStep == 6 { triedPalm = true; tick(.open); redraw("setup") }; return }
-        let f = angles(head.forward), a = angles(simd_normalize(p.pos - head.position)), near = simd_length(p.pos - head.position) < 1.6 && abs(wrap(a.yaw - f.yaw)) < 0.6 && abs(a.pitch - f.pitch) < 0.5
+        let f = angles(head.forward), a = angles(simd_normalize(p.pos - head.position)), near = simd_length(p.pos - head.position) < 1.6 && abs(wrap(a.yaw - f.yaw)) < 0.95 && abs(a.pitch - f.pitch) < 0.7
         if p.open, near { p.open = false; tick(.close); return }   // open but behind you: bring it here instead
-        p.h = set.shortcuts ? 0.485 : 0.44
-        p.pos = head.position + direction(f.yaw, clamp(f.pitch, -0.3, 0.3)) * 0.78; p.shownPos = p.pos; p.facing = head.position; p.pinAt = nil
+        centerSize(p); centerName = ""; p.pos = quietSpot(p, 0.96); p.shownPos = p.pos; p.facing = head.position; p.pinAt = nil
         p.open = true; p.repaint(set); tick(.open)
     }
     /// every open window side by side, and back where they were when you press it again

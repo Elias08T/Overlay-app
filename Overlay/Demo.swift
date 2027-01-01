@@ -25,21 +25,29 @@ extension Stage {
     private func demoScene(_ s: String) {
         note = "Ideas for the desk\nWrite the opening paragraph"
         switch s {
-        case "controls": show("clock", true); toggleCenter()
-        case "web": browser.go("https://en.wikipedia.org/wiki/Saturn"); show("web", true); by["web"]!.isMedia = true
+        case "controls": show("notes", true); toggleCenter()
+        case "controls2": gfxFilm(); show("film", true); player.pause(); toggleCenter()
+        case "web": browser.open("https://en.wikipedia.org/wiki/Saturn"); show("web", true)
+        case "webstart": show("web", true)
+        case "lake": set.place = 1; gfxFilm(); show("film", true); cinema()
+        case "stars": set.place = 2; gfxFilm(); show("film", true); cinema()
+        case "dimroom": set.place = 3; gfxFilm(); show("film", true); cinema()
+        case "display": page = 2; show("fit", true)
+        case "signin": browser.open("https://github.com/login"); show("web", true); askToSignIn(browser)
+        case "flatsign": browser.open("https://github.com/login"); show("web", true); askToSignIn(browser); DispatchQueue.main.asyncAfter(deadline: .now() + 6) { self.beginSignIn() }
         case "settings": page = 1; show("fit", true)
-        case "hands": page = 4; show("fit", true)
+        case "hands": page = 5; show("fit", true)
         case "setup": setupStep = 0; by["setup"]!.open = true; place(by["setup"]!); by["setup"]!.repaint(set)
         case "setup6": setupStep = 6; by["setup"]!.open = true; place(by["setup"]!); by["setup"]!.repaint(set)
         case "keys": show("notes", true); show("keys", true)
         case "hello": greeted = false; greet()
         case "play": show("play", true)
         case "lens": show("lens", true)
-        case "comfort": page = 3; show("fit", true)
+        case "comfort": page = 4; show("fit", true)
         case "game": startGame(); DispatchQueue.main.asyncAfter(deadline: .now() + 3.4) { self.game.score = 240; self.game.chain = 7; self.game.next = CACurrentMediaTime() + 99
             self.game.stars = [Star(yaw: -0.2, pitch: 0.02, dist: 2.2, pace: 0, kind: 0, spin: 1), Star(yaw: 0.16, pitch: -0.1, dist: 1.6, pace: 0, kind: 1, spin: 2, lit: 1), Star(yaw: 0.05, pitch: 0.06, dist: 3.2, pace: 0, kind: 2, spin: 3), Star(yaw: -0.06, pitch: -0.16, dist: 1.1, pace: 0, kind: 0, spin: 4)]; self.by["score"]!.repaint(self.set) }
         case "film": gfxFilm(); show("film", true); player.pause()
-        case "cinema": gfxFilm(); show("film", true); cinema()
+        case "cinema": set.place = 0; gfxFilm(); show("film", true); cinema()
         case "guide": show("guide", true)
         case "portal": show("portal", true)
         case "board": strokes = [Stroke(color: 0, width: 12, points: (0...40).map { V2(0.2 + Float($0) * 0.012, 0.45 + 0.1 * sinf(Float($0) * 0.35)) })]; show("board", true)
@@ -57,9 +65,9 @@ extension Stage {
         film3D = 1; filmStill = c.makeImage().flatMap { gfx.texture(of: $0) }; by["film"]!.mediaAspect = 16 / 9
     }
     private func demoHand(_ s: String) -> (V3, Bool, Bool)? {
-        func on(_ p: Panel, _ x: Float, _ y: Float) -> V3 { let k = p.id == "center" ? Float(1.15) : p.scale * set.windowSize / 10; return simd_normalize(M4(at: p.pos, facing: p.facing).move(V3(x * p.w * k, y * p.h * k, 0))) }
+        func on(_ p: Panel, _ x: Float, _ y: Float) -> V3 { let k = p.id == "center" ? Float(1) : p.scale * set.windowSize / 10; return simd_normalize(M4(at: p.pos, facing: p.facing).move(V3(x * p.w * k, y * p.h * k, 0))) }
         switch s {
-        case "controls": return (on(by["center"]!, 0.36, -0.1), false, false)
+        case "controls", "controls2": return (on(by["center"]!, 0.13, 0.08), false, false)
         case "palm": return (simd_normalize(V3(0.12, -0.12, -1)), false, true)
         case "windows": return (simd_normalize(M4(at: by["notes"]!.pos, facing: by["notes"]!.facing).move(V3(0, -by["notes"]!.h * set.windowSize / 20 - 0.043, 0))), false, false)
         case "keys": return (on(by["keys"]!, 0.1, 0.1), false, false)

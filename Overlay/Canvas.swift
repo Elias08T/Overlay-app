@@ -67,22 +67,26 @@ final class Pen {
 
     func rounded(_ r: CGRect, _ k: CGFloat) -> UIBezierPath { UIBezierPath(roundedRect: r, cornerRadius: Swift.min(k, Swift.min(r.width, r.height) / 2)) }
 
+    /// a thin line of light, strongest at the top and bottom like the edge of real glass
+    private func edge(_ p: UIBezierPath, _ r: CGRect, _ col: RGB, _ a: CGFloat) {
+        col.ui(a * 0.34).setStroke(); p.lineWidth = 1.6; p.stroke()
+        guard let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [col.ui(a * 0.3).cgColor, col.ui(0).cgColor] as CFArray, locations: [0, 1]) else { return }
+        c.saveGState(); p.addClip(); c.drawLinearGradient(g, start: CGPoint(x: r.midX, y: r.minY), end: CGPoint(x: r.midX, y: r.minY + Swift.min(26, r.height * 0.3)), options: []); c.restoreGState()
+    }
+    /// a small sheet of glass lying on the window, to group things
+    func card(_ r: CGRect, _ k: CGFloat) { let p = rounded(r.insetBy(dx: 1, dy: 1), k), col = Palette.at(s.buttonColor); col.ui(0.08).setFill(); p.fill(); edge(p, r, col, 0.34) }
+
     /// A button in your color, shape and fill.
     func button(_ r: CGRect, _ t: String, on: Bool = false, size: CGFloat = 36, symbol: String? = nil, repeats: Bool = false, radius: CGFloat? = nil, _ action: @escaping () -> Void) {
         let col = Palette.at(s.buttonColor)
         let corners: [CGFloat] = [r.height / 2, r.height * 0.26, 4]
         let k: CGFloat = radius ?? corners[Swift.min(Swift.max(s.buttonShape, 0), 2)]
         let p = rounded(r.insetBy(dx: 1.5, dy: 1.5), k)
-        // thin line, soft fill, or solid
-        let fills: [CGFloat] = [0.07, 0.2, 0.85]
-        let base: CGFloat = fills[Swift.min(Swift.max(s.buttonFill, 0), 2)]
-        col.ui(on ? Swift.max(0.36, base) : base).setFill(); p.fill()
-        col.ui(on ? 0.9 : s.buttonFill == 0 ? 0.24 : 0.1).setStroke(); p.lineWidth = on ? 2.5 : 1.5; p.stroke()
-        if s.buttonFill < 2, let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [UIColor(white: 1, alpha: 0.13).cgColor, UIColor(white: 1, alpha: 0).cgColor] as CFArray, locations: [0, 1]) {
-            c.saveGState(); p.addClip(); c.drawLinearGradient(g, start: CGPoint(x: r.midX, y: r.minY), end: CGPoint(x: r.midX, y: r.midY), options: []); c.restoreGState()
-        }
-        let solid = s.buttonFill == 2, light = (col.r + col.g + col.b) > 1.5
-        let tc: UIColor = solid ? (light ? UIColor(white: 0.08, alpha: 1) : .white) : (on ? ink : Palette.at(s.textColor).ui(0.9))
+        // what's on is a bright pill with dark writing, so you see it at a glance. The rest is clear with a thin bright edge
+        let fills: [CGFloat] = [0.07, 0.2, 0.85], base: CGFloat = fills[Swift.min(Swift.max(s.buttonFill, 0), 2)], light = (col.r + col.g + col.b) > 1.5
+        col.ui(on ? 0.93 : base).setFill(); p.fill()
+        if !on { edge(p, r, col, s.buttonFill == 0 ? 0.42 : 0.28) }
+        let bright = (on || s.buttonFill == 2), tc: UIColor = bright ? (light ? UIColor(white: 0.1, alpha: 1) : .white) : Palette.at(s.textColor).ui(0.94)
         if let n = symbol { self.symbol(n, r.midX, r.midY, size, tc) } else { text(t, r.midX, r.midY, size, on ? .semibold : .regular, tc, align: 1, max: r.width - 14) }
         hits.append(Hit(rect: r.insetBy(dx: -4, dy: -4), repeats: repeats, action: action))
     }

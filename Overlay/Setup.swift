@@ -25,7 +25,7 @@ extension Stage {
     }
     /// hello, drawn across the air, then the name, then the setup opens. A pinch skips ahead.
     func hello(_ out: inout [Quad], _ now: Double) {
-        guard let t0 = helloAt else { gfx.roomLevel = cinemaOn ? 0.1 : 1; return }
+        guard let t0 = helloAt else { gfx.roomLevel = cinemaOn && set.place == 3 ? 0.1 : 1; return }
         let t = Float(now - t0), end: Float = knows ? 5.4 : 8.2
         gfx.roomLevel = 0.3 + 0.7 * ramp(t, end - 1.6, end)
         if t > end || (t > 1.2 && hands.contains { $0.want && now - $0.seen < 0.2 }) {
