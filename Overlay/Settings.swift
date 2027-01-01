@@ -21,7 +21,13 @@ struct Settings: Codable {
     // shapes
     var buttonShape = 0, buttonFill = 0, font = 0, pointerStyle = 0, pointerSize: Float = 9
     // room
-    var bright: Float = 10, warm: Float = 5, color: Float = 10, sharp: Float = 5
+    var bright: Float = 10, warm: Float = 5, color: Float = 10, sharp: Float = 4
+    // the picture: how much grain is smoothed away, how clear words on windows are, and contrast
+    var grain: Float = 6, crisp: Float = 5, contrast: Float = 10
+    // learns how grainy your camera is, and keeps the picture in step with your head
+    var learn = true, catchUp = true, seenGrain: Float = 0.03
+    // where you watch
+    var place = 0
     // video and screens
     var curve: Float = 4, glow: Float = 5
     // your viewer's lenses
@@ -48,6 +54,7 @@ struct Settings: Codable {
         if old["made"] == nil {   // from the first version: your look stays, the parts that didn't work are set fresh
             s.aim = plain.aim; s.easyPinch = plain.easyPinch; s.fill = false; s.solid = false; s.roomSize = max(s.roomSize, plain.roomSize); s.windowSize = max(s.windowSize, plain.windowSize); s.edgeFade = min(s.edgeFade, plain.edgeFade); s.glassBlur = max(s.glassBlur, plain.glassBlur); s.holdStill = false; s.lens = 0; s.made = 2
         }
+        if old["grain"] == nil { s.sharp = min(s.sharp, plain.sharp) }   // the old sharpening made grain worse
         if s.lens > 1 { s.lens = 0 }
         return s
     }

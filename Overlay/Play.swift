@@ -39,7 +39,7 @@ extension Stage {
         if i == 0 { startGame(); return }
         show("play", false)
         if q.3 == "film" { show("film", true); if playerOut == nil { banner("film", "No video yet", "Add one from the start screen.") } else if !cinemaOn { cinema() }; return }
-        show("web", true); browser.go(q.3); browser.live = true; by["web"]!.isMedia = true; typingTo = "web"
+        show("web", true); browser.open(q.3); typingTo = "web"
         if !cinemaOn { cinema() }
         if i < 4, GCController.controllers().contains(where: { $0.extendedGamepad != nil }) { padPlays = true; banner("gamecontroller.fill", "Your controller is playing the game", "Press Menu twice to get the dot back.") }
     }

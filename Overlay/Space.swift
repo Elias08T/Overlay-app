@@ -5,7 +5,7 @@ import simd
 /// Real planet maps, the portal and the cinema.
 extension Stage {
     private static let maps = ["8k_saturn.jpg", "8k_earth_daymap.jpg", "8k_moon.jpg", "8k_mars.jpg", "8k_jupiter.jpg", "2k_neptune.jpg"]
-    private func fetch(_ name: String, _ size: Int, _ done: @escaping (MTLTexture?) -> Void) {
+    func fetch(_ name: String, _ size: Int, _ done: @escaping (MTLTexture?) -> Void) {
         let keep = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent(name), g = gfx!
         let land: @Sendable (Bool) -> Void = { ok in
             guard ok, let c = Stage.picture(keep, size) else { try? FileManager.default.removeItem(at: keep); DispatchQueue.main.async { done(nil) }; return }
@@ -40,7 +40,7 @@ extension Stage {
         cinemaId = by["film"]!.open || playerOut != nil && !by["web"]!.open ? "film" : "web"
         guard let p = by[cinemaId] else { return }
         if !p.open { show(cinemaId, true) }
-        free(p); before = (p.pos, p.scale); cinemaOn = true
+        free(p); before = (p.pos, p.scale); cinemaOn = true; cinemaFrom = head.position
         let f = angles(head.forward), d: Float = 2.6
         p.scale = clamp(p.scale * 3.1 / (p.w * sizeOf(p) / max(0.01, p.pop)), 0.4, 5); p.pos = head.position + direction(f.yaw, 0.05) * d; p.facing = head.position; tick(.big)
     }

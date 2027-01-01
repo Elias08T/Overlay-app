@@ -58,7 +58,7 @@ final class Panel {
     }
     /// the button at a spot, forgiving of a near miss
     func button(at u: V2) -> Hit? {
-        guard let c = canvas else { return nil }
+        guard let c = canvas, !(isMedia && (id == "web" || id == "claude")) else { return nil }   // a page is showing, so nothing drawn under it can be pressed
         let x = CGFloat(u.x) * CGFloat(c.width), y = CGFloat(u.y) * CGFloat(c.height)
         var best: Hit?, reach: CGFloat = 36
         for b in hits.reversed() {
