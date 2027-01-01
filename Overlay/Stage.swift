@@ -25,7 +25,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
     // clock
     var timerEnds: Double?, timerLength = 300.0
     // settings window
-    var tab = 0, saving = false, pick = 0
+    var page = 0, saving = false, pick = 0
     // photos and video
     var photos: [URL] = [], photoAt = 0, photoThumb: UIImage?, around = false
     let player = AVPlayer(); var playerOut: AVPlayerItemVideoOutput?, playerTex: (MTLTexture, CVMetalTexture)?
@@ -312,7 +312,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
     }
 
     // MARK: 3D print files
-    var solids: [URL] = [], solidAt = 0, solid: Solid?, cut: Float = 1
+    var solids: [URL] = [], solidAt = 0, solid: Solid?, slice: Float = 1
     @objc private func addSolid() {
         let p = UIDocumentPickerViewController(forOpeningContentTypes: [UTType(filenameExtension: "stl") ?? .data], asCopy: true); p.delegate = self; p.allowsMultipleSelection = true; present(p, animated: true)
     }
@@ -336,7 +336,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
             let s = SolidReader.read(u, d)
             DispatchQueue.main.async {
                 guard let s, let p = self.by["model"] else { self.banner("cube", "That file couldn't be read", "It needs to be an STL file."); return }
-                self.solid = s; self.cut = 1; p.w = max(0.03, simd_length(V2(s.size.x, s.size.z))); p.h = max(0.03, s.size.y)
+                self.solid = s; self.slice = 1; p.w = max(0.03, simd_length(V2(s.size.x, s.size.z))); p.h = max(0.03, s.size.y)
                 // anything big starts small enough to hold
                 p.scale = min(1, 0.45 / max(p.w, p.h)); if on, !p.open { self.show("model", true) }; self.redraw("modelbar")
             }
@@ -491,7 +491,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
         if now - day.asked > 60 { day.asked = now; if let e = day.soon() { banner("calendar", e.0, e.1) } }
         let b = UIDevice.current.batteryLevel; if b > 0, b <= 0.2, !warned { warned = true; banner("battery.25", "Battery \(Int(b * 100))%", "Good time for a break.") } else if b > 0.3 { warned = false }
         if let t = bannerEnds, now > t { bannerEnds = nil; by["banner"]?.open = false }
-        redraw("clock"); if setupStep == 2 { redraw("setup") }; if by["fit"]!.open, tab == 2 { redraw("fit") }
+        redraw("clock"); if setupStep == 2 { redraw("setup") }; if by["fit"]!.open, page == 2 { redraw("fit") }
     }
     private func pullVideo() {
         guard by["film"]!.open, let o = playerOut else { return }
@@ -765,7 +765,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
         gfx.standing = nil
         if let p = by["model"], p.fade > 0.02, let s = solid {
             let turn = M4(yaw: p.spin), b = Palette.at(set.accentColor)
-            gfx.standing = Standing(solid: s, model: M4(at: p.shownPos) * turn * M4(scale: sizeOf(p)), turn: turn, color: V4(b.r, b.g, b.b, 1), cut: V4(s.size.y * (cut - 0.5) + 0.0001, 0.0002, p.fade, 0))
+            gfx.standing = Standing(solid: s, model: M4(at: p.shownPos) * turn * M4(scale: sizeOf(p)), turn: turn, color: V4(b.r, b.g, b.b, 1), cut: V4(s.size.y * (slice - 0.5) + 0.0001, 0.0002, p.fade, 0))
         }
         trace(&out, now); hello(&out, now); palms(&out, now); box(&out, now)
         let pc = Palette.at(set.pointerColor)

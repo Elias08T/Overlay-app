@@ -47,9 +47,9 @@ extension Stage {
             p.button(CGRect(x: 50, y: 206, width: 230, height: 92), "Real size", on: abs(m.scale - 1) < 0.001, size: 34) { [weak self] in m.scale = 1; self?.redraw("modelbar") }
             p.button(CGRect(x: 296, y: 206, width: 230, height: 92), "On the floor", size: 34) { [weak self] in self?.standOnFloor() }
             p.text("Layers", 566, 252, 34, .regular, p.soft)
-            p.button(CGRect(x: 696, y: 206, width: 110, height: 92), "", size: 32, symbol: "minus", repeats: true) { [weak self] in guard let self else { return }; self.cut = max(0.02, self.cut - 0.03) }
-            p.slider(834, 252, 220, CGFloat(self.cut))
-            p.button(CGRect(x: 1082, y: 206, width: 110, height: 92), "", size: 32, symbol: "plus", repeats: true) { [weak self] in guard let self else { return }; self.cut = min(1, self.cut + 0.03) }
+            p.button(CGRect(x: 696, y: 206, width: 110, height: 92), "", size: 32, symbol: "minus", repeats: true) { [weak self] in guard let self else { return }; self.slice = max(0.02, self.slice - 0.03) }
+            p.slider(834, 252, 220, CGFloat(self.slice))
+            p.button(CGRect(x: 1082, y: 206, width: 110, height: 92), "", size: 32, symbol: "plus", repeats: true) { [weak self] in guard let self else { return }; self.slice = min(1, self.slice + 0.03) }
         }
         let places = Panel("places", "Places", 0.62, 0.53, px: 1240); places.home = V2(0, 0.06); places.fixedShape = true
         add(places) { [weak self] p in
@@ -219,7 +219,7 @@ extension Stage {
     // MARK: settings
     private func drawSettings(_ p: Pen) {
         let tabs = ["Themes", "Look", "Room", "Comfort", "Hands", "More"], tw = (p.w - 76) / CGFloat(tabs.count)
-        for (i, t) in tabs.enumerated() { p.button(CGRect(x: 38 + CGFloat(i) * tw, y: 34, width: tw - 10, height: 74), t, on: tab == i, size: 31) { [weak self] in self?.tab = i } }
+        for (i, t) in tabs.enumerated() { p.button(CGRect(x: 38 + CGFloat(i) * tw, y: 34, width: tw - 10, height: 74), t, on: page == i, size: 31) { [weak self] in self?.page = i } }
         var y: CGFloat = 166
         let L: CGFloat = 60, X: CGFloat = 470, row: CGFloat = 86
         func name(_ t: String) { p.text(t, L, y + 38, 36) }
@@ -239,7 +239,7 @@ extension Stage {
             for (i, v) in o.enumerated() { p.button(CGRect(x: X + CGFloat(i) * w, y: y, width: w - 10, height: 74), v, on: set[keyPath: k] == (i == 1), size: 30) { [weak self] in self?.set[keyPath: k] = i == 1; self?.redrawAll() } }
             y += row
         }
-        switch tab {
+        switch page {
         case 0:
             for (i, t) in Theme.all.enumerated() {
                 let w = (p.w - 120 - 40) / 3, r = CGRect(x: 60 + CGFloat(i % 3) * (w + 20), y: y + CGFloat(i / 3) * 142, width: w, height: 124)
