@@ -18,25 +18,25 @@ jobs:
           mkdir -p /tmp/room; python3 - <<'P'
           import json,urllib.request,urllib.parse
           H={'User-Agent':'OverlayLab/1.0'}; i=0
-          for q in ['living room interior','home office desk room','bedroom interior']:
-              u='https://commons.wikimedia.org/w/api.php?'+urllib.parse.urlencode(dict(action='query',format='json',generator='search',gsrsearch=q+' filetype:bitmap',gsrnamespace=6,gsrlimit=8,prop='imageinfo',iiprop='url|size|extmetadata',iiurlwidth=1920))
-              r=json.load(urllib.request.urlopen(urllib.request.Request(u,headers=H)))
-              for p in r.get('query',{}).get('pages',{}).values():
-                  f=p['imageinfo'][0]
-                  if not 1.25<f['width']/f['height']<1.6 or f['width']<1900: continue
-                  try: open(f'/tmp/room/{i:02d}.jpg','wb').write(urllib.request.urlopen(urllib.request.Request(f['thumburl'],headers=H)).read()); print(i,p['title'],f['extmetadata'].get('LicenseShortName',{}).get('value')); i+=1
-                  except Exception as e: print(e)
+          import time
+          for t in ['File:Home Office for Architect - Flickr - Jeremy Levine Design.png']:
+              u='https://commons.wikimedia.org/w/api.php?'+urllib.parse.urlencode(dict(action='query',format='json',titles=t,prop='imageinfo',iiprop='url',iiurlwidth=1920))
+              for k in range(5):
+                  try:
+                      r=json.load(urllib.request.urlopen(urllib.request.Request(u,headers=H))); f=list(r['query']['pages'].values())[0]['imageinfo'][0]
+                      open('/tmp/room/03.jpg','wb').write(urllib.request.urlopen(urllib.request.Request(f['thumburl'],headers=H)).read()); print('ok'); break
+                  except Exception as e: print(e); time.sleep(8)
           P
           ls -la /tmp/room
       - name: run
         run: |
           A=out/Build/Products/Debug-iphonesimulator/Overlay.app; [ -d "$A" ] || exit 1
           D=$(xcrun simctl list devices available | grep -E "iPhone 1[67] Pro \(" | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/'); echo "device $D"; xcrun simctl boot $D; xcrun simctl bootstatus $D -b >/dev/null
-          xcrun simctl install $D $A; xcrun simctl privacy $D grant camera app.overlay.desk || true
+          xcrun simctl install $D $A; sleep 15; xcrun simctl launch $D app.overlay.desk || true; sleep 8; xcrun simctl terminate $D app.overlay.desk || true; xcrun simctl privacy $D grant camera app.overlay.desk || true
           R=$(cat room.txt 2>/dev/null || echo 00)
           for s in $(cat scenes.txt); do
             SIMCTL_CHILD_OVERLAY_ROOM=/tmp/room/$R.jpg SIMCTL_CHILD_OVERLAY_SCENE=$s xcrun simctl launch --terminate-running-process --console-pty $D app.overlay.desk > /tmp/o/$s.txt 2>&1 &
-            sleep 8; [ $s = hello ] && for n in 1 2 3; do xcrun simctl io $D screenshot /tmp/o/hello$n.png >/dev/null 2>&1; sleep 2; done; sleep 4; xcrun simctl io $D screenshot /tmp/o/$s.png >/dev/null 2>&1; xcrun simctl spawn $D launchctl list 2>/dev/null | grep -c overlay >> /tmp/o/$s.txt; xcrun simctl terminate $D app.overlay.desk; sleep 1
+            sleep 8; [ $s = hello ] && for n in 1 2 3; do xcrun simctl io $D screenshot /tmp/o/hello$n.png >/dev/null 2>&1; sleep 2; done; sleep 4; xcrun simctl io $D screenshot /tmp/o/$s.png >/dev/null 2>&1; xcrun simctl spawn $D launchctl list 2>/dev/null | grep overlay >> /tmp/o/$s.txt || echo GONE >> /tmp/o/$s.txt; xcrun simctl terminate $D app.overlay.desk; sleep 1
           done
           ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i overlay | head; for f in $(ls -t ~/Library/Logs/DiagnosticReports/Overlay* 2>/dev/null | head -1); do head -c 20000 "$f" > /tmp/o/crash.txt; done
       - if: always()
