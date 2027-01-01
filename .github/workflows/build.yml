@@ -7,7 +7,7 @@ permissions:
   contents: write
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -46,4 +46,4 @@ jobs:
           mkdir -p Payload && cp -R out/Build/Products/Release-iphoneos/Overlay.app Payload/
           zip -qry Overlay.ipa Payload
           (cd laptop && zip -qr ../Overlay-Laptop.zip .)
-          gh release create "build-${{ github.run_number }}" Overlay.ipa Overlay-Laptop.zip --title "Overlay ${{ github.run_number }}" --notes "Overlay.ipa goes on the iPhone. Overlay-Laptop.zip is for a Windows laptop."
+          gh release create "build-${{ github.run_number }}" --prerelease Overlay.ipa Overlay-Laptop.zip --title "Overlay ${{ github.run_number }}" --notes "Overlay.ipa goes on the iPhone. Overlay-Laptop.zip is for a Windows laptop."

@@ -222,6 +222,8 @@ fragment float4 backF(VOut in [[stage_in]], constant Eye& e [[buffer(0)]], textu
 vertex VOut quadV(uint i [[vertex_id]], constant Quad& q [[buffer(1)]], texture2d<float> ui [[texture(3)]]) {
     float2 p = float2(float(i >> 1) / max(1.0, q.bend.w), float(i & 1)); float x = (p.x - 0.5) * q.size.x, z = 0.0;
     if (q.bend.x > 0.0001) { float a = x * q.bend.x; x = sin(a) / q.bend.x; z = (1.0 - cos(a)) / q.bend.x; }   // wraps around you, like a cinema screen
+    int kd = int(q.size.w + 0.5);
+    if (kd < 2 && abs(q.more.x) > 0.0005) { float h = q.size.x / 6.0, d = abs(x) - h; if (d > 0.0) { x = sign(x) * (h + d * cos(q.more.x)); z += d * sin(q.more.x); } }   // opens like a folded map: the sides swing out flat
     VOut o; o.pos = q.mvp * float4(x, (0.5 - p.y) * q.size.y, z, 1); o.uv = p; o.z = o.pos.w; o.g0 = o.g1 = o.g2 = o.g3 = o.g4 = o.g5 = float3(0.0);
     if (int(q.size.w + 0.5) == 2 && q.bend.z > 0.01) {
         o.g0 = patch(ui, float2(0.0, 0.0), float2(0.34, 0.5), q.bend.y); o.g1 = patch(ui, float2(0.33, 0.0), float2(0.67, 0.5), q.bend.y); o.g2 = patch(ui, float2(0.66, 0.0), float2(1.0, 0.5), q.bend.y);
@@ -304,6 +306,33 @@ static float4 clear1(texture2d<float> t, float2 u, float crisp, bool light) {
     return c * 0.25;
 }
 
+// ---- a living sky: clouds that drift, sun, rain, snow and stars, worked out on the spot
+static float vnoise(float2 p) { float2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash2(i), hash2(i + float2(1, 0)), f.x), mix(hash2(i + float2(0, 1)), hash2(i + 1.0), f.x), f.y); }
+static float cloud(float2 p, int n) { float a = 0.5, s = 0.0; for (int i = 0; i < n; i++) { s += a * vnoise(p); p = float2(p.x * 1.6 - p.y * 1.2, p.x * 1.2 + p.y * 1.6) + 7.3; a *= 0.5; } return s; }
+static float3 skyscape(float2 uv, float wide, float4 k, float day, float t, bool light) {   // k: cloud, rain, snow, storm
+    float2 p = float2((uv.x - 0.5) * wide, uv.y); float dusk = 1.0 - abs(day * 2.0 - 1.0), gray = saturate(k.x * 0.75 + k.y * 0.35 + k.w * 0.3);
+    float3 top = mix(float3(0.015, 0.03, 0.085), float3(0.10, 0.30, 0.66), day), low = mix(float3(0.07, 0.10, 0.20), float3(0.50, 0.71, 0.90), day);
+    low = mix(low, float3(0.93, 0.53, 0.38), dusk * 0.8); top = mix(top, float3(0.20, 0.19, 0.42), dusk * 0.6);
+    top = mix(top, float3(dot(top, float3(0.33))) * float3(0.66, 0.74, 0.86), gray); low = mix(low, float3(dot(low, float3(0.33))) * float3(0.74, 0.81, 0.90), gray);
+    float3 c = mix(top, low, smoothstep(0.0, 1.05, uv.y)); float2 sun = float2(wide * (wide > 1.6 ? 0.07 : 0.27), 0.20); float ds = length(p - sun);
+    if (day < 0.4 && k.x < 0.85) { float2 g = p * 34.0, id = floor(g); float h = hash2(id + 3.0); float2 o = fract(g) - 0.5 - (float2(hash2(id + 9.0), hash2(id + 17.0)) - 0.5) * 0.7; c += step(0.82, h) * exp(-dot(o, o) * 150.0) * (0.5 + 0.5 * sin(t * (0.6 + h) + h * 60.0)) * (1.0 - day * 2.5) * (1.0 - uv.y * 0.8); }
+    float3 glow = mix(float3(0.62, 0.72, 0.95), mix(float3(1.0, 0.95, 0.82), float3(1.0, 0.72, 0.45), dusk), smoothstep(0.1, 0.4, day)); float clear = 1.0 - gray;
+    c += glow * (exp(-ds * 3.2) * 0.34 + exp(-ds * 13.0) * 0.5) * clear * mix(0.5, 1.0, day); c = mix(c, glow * 1.08, smoothstep(0.066, 0.060, ds) * clear * mix(0.85, 1.0, day));
+    if (k.x > 0.02) {
+        int n = light ? 3 : 5; float2 q = float2(p.x * 1.5 - t * 0.012, uv.y * 2.3); float warp = cloud(q * 0.8 + 3.0, 2); q += warp * 0.55;
+        float d = cloud(q * 1.5, n), lo = mix(0.64, 0.20, k.x), body = smoothstep(lo, lo + 0.34, d) * smoothstep(1.3, 0.35, uv.y * (1.2 - k.x * 0.5));
+        float2 to = normalize(sun - p) * 0.11; float lit = saturate((d - cloud((q + to) * 1.5, n)) * 2.6 + 0.5); float3 shade = mix(float3(0.10, 0.13, 0.20), float3(0.44, 0.51, 0.62), day) * mix(1.0, 0.62, max(k.w, k.y * 0.6)), bright = mix(float3(0.30, 0.35, 0.47), float3(0.98, 0.98, 1.0), day) * mix(1.0, 0.66, gray);
+        bright = mix(bright, float3(1.0, 0.72, 0.58), dusk * 0.55); c = mix(c, mix(shade, bright, lit), body * 0.94);
+    }
+    if (k.w > 0.5) { float b = fract(t * 0.13), f = step(0.93, hash2(float2(floor(t * 0.13), 5.0)) * 0.2 + b * 0.9) * exp(-fract(t * 3.0) * 5.0); c += f * 0.4 * exp(-length(p - float2(-wide * 0.2, 0.1)) * 1.6); }
+    if (k.y > 0.02) { for (int i = 0; i < 2; i++) { float z = 1.0 + float(i) * 0.7; float2 g = float2((p.x + uv.y * 0.10) * 46.0 * z, uv.y * 3.4 * z - t * (4.2 + float(i))); float2 id = floor(float2(g.x, 0.0)); g.y += hash2(id + float(i) * 7.0) * 9.0; float2 cell = floor(g), f = fract(g); float h = hash2(cell + 31.0 * float(i)); c += step(1.0 - k.y * 0.55, h) * smoothstep(0.24, 0.0, abs(f.x - 0.5)) * smoothstep(0.0, 0.55, f.y) * smoothstep(1.0, 0.62, f.y) * 0.17 / z; } }
+    if (k.z > 0.02) { for (int i = 0; i < 3; i++) { float z = 7.0 + float(i) * 5.0; float2 g = p * z + float2(sin(t * 0.5 + uv.y * 4.0 + float(i)) * 0.35, -t * (0.75 - 0.12 * float(i)) ), id = floor(g), f = fract(g) - 0.5; float h = hash2(id + float(i) * 13.0); float2 o = (float2(hash2(id + 5.0), hash2(id + 8.0)) - 0.5) * 0.6; c += step(1.0 - k.z * 0.6, h) * smoothstep(0.17, 0.04, length(f - o)) * (0.75 - 0.18 * float(i)); } }
+    return saturate(c);
+}
+// glass handwriting. The picture holds, for two layers of stroke, how near each spot is to the line and how far along the pen was there
+static float pen(texture2d<float> t, float2 u, float at) {
+    constexpr sampler s(filter::linear, address::clamp_to_edge); float4 k = t.sample(s, u); return max(k.r * smoothstep(at + 0.0015, at - 0.0015, k.g), k.b * smoothstep(at + 0.0015, at - 0.0015, k.a));
+}
 // how soft a copy to read, so the spots touch each other and no edge shows up twice
 static float taps0(float wide, float across) { return max(0.0, log2(max(1.0, wide * 0.026 * across * 0.62))); }
 
@@ -351,6 +380,15 @@ static float4 quadC(VOut in, constant Eye& e, constant Quad& q, texture2d<float>
         float2 c = p - float2(-size.x * 0.5, size.y * 0.5); float d = abs(length(c) - size.x * 0.86);
         float a = (1.0 - smoothstep(0.0012, 0.0024, d)) * fade * 0.9; return float4(float3(a), a);
     }
+    if (kind == 11) {
+        float at = q.extra.y; float2 px = 1.5 / float2(ui.get_width(), ui.get_height()); float v = pen(ui, in.uv, at); if (v < 0.3) { discard_fragment(); }
+        float2 g = float2(pen(ui, in.uv + float2(px.x, 0), at) - pen(ui, in.uv - float2(px.x, 0), at), pen(ui, in.uv + float2(0, px.y), at) - pen(ui, in.uv - float2(0, px.y), at));
+        float d = clamp((1.0 - v) * 2.0, 0.0, 1.0), a1 = saturate((v - 0.5) / max(1e-4, fwidth(v)) + 0.5); float2 dir = -g / max(length(g), 1e-5); float3 n = float3(dir * d, sqrt(max(0.0, 1.0 - d * d)));
+        float per = size.x / max(1e-6, fwidth(in.uv.x) * size.x) * 0.02; float2 bent = camUV(in.pos.xy - n.xy * n.xy * sign(n.xy) * per * 1.4, e); float3 c = tone(room.sample(s, bent, level(2.0)).rgb, e) * mix(0.55, 1.0, e.misc.w);
+        float fr = pow(1.0 - n.z, 2.5); float3 hue = 0.5 + 0.5 * cos(6.2832 * (n.x * 0.5 + n.y * 0.35 + in.uv.x * 0.6 + float3(0.0, 0.33, 0.67)));
+        float key = pow(max(dot(n, normalize(float3(-0.45, -0.72, 0.53))), 0.0), 26.0), low = pow(max(dot(n, normalize(float3(0.5, 0.75, 0.42))), 0.0), 10.0) * 0.5, tip = exp(-abs(in.uv.x - q.extra.z) * 30.0) * q.hover.x;
+        c = c * 1.1 + 0.16 + fr * (0.6 + 0.45 * hue) + key + low * hue + tip * 0.3; return float4(saturate(c) * a1 * fade, a1 * fade);
+    }
     float aa;
     float3 ro = q.eye.xyz, at = float3(p.x, -p.y, 0.0), rd = normalize(at - ro);   // the look, measured from the window itself
     if (kind == 5) { return heaven(ro, rd, float3(0.0), q.more.w, e, q, planet, ring, mem) * fade; }
@@ -364,7 +402,7 @@ static float4 quadC(VOut in, constant Eye& e, constant Quad& q, texture2d<float>
     float2 u = camUV(in.pos.xy + push, e), ur = camUV(in.pos.xy + push * 0.9, e), ub = camUV(in.pos.xy + push * 1.1, e); float wide = q.look.w * (1.0 - 0.5 * t0);
     // Clear glass: a true soft focus. Mixing a sharp picture with a blurry one is what makes glass look foggy
     constexpr sampler soft1(filter::linear, mip_filter::linear, address::clamp_to_edge); float lod = taps0(wide, float(room.get_width()));
-    float3 g = float3(0.0); int taps = wide < 0.02 ? 1 : e.see.w > 0.5 ? 7 : 14;
+    float3 g = float3(0.0); bool open1 = kind == 0 && q.more.z > 0.5; int taps = wide < 0.02 || open1 && q.uv.z < 0.001 ? 1 : e.see.w > 0.5 ? 7 : 14;
     for (int i = 0; i < taps; i++) { float t = float(i) * 2.39996, r = wide * 0.026 * sqrt((float(i) + 0.5) / float(taps)) * (taps > 1 ? 1.0 : 0.0); float2 o = float2(cos(t), sin(t) * 1.33) * r; g += float3(room.sample(soft1, ur + o, level(lod)).r, room.sample(soft1, u + o, level(lod)).g, room.sample(soft1, ub + o, level(lod)).b); }
     g /= float(taps); if (wide > 0.3) { g = mix(g, float3(blur.sample(s, ur).r, blur.sample(s, u).g, blur.sample(s, ub).b), smoothstep(0.3, 0.75, wide)); }
     float2 out2 = max(abs(u - 0.5) - 0.47, 0.0); float beyond = smoothstep(0.0, 0.03, max(out2.x, out2.y));
@@ -373,6 +411,10 @@ static float4 quadC(VOut in, constant Eye& e, constant Quad& q, texture2d<float>
     g = tone(g, e) * e.misc.w; if (e.place.y > 0.003) { g = mix(g, venue(in.pos.xy + push, e, float3(0.25), float3(0.25), sky), e.place.y); }
     float l = dot(g, float3(0.3, 0.59, 0.11)); g = mix(float3(l), g, 0.82); float dark = min(0.96, q.tint.w + 0.26 * smoothstep(0.42, 0.85, l) * (1.0 - t0 * 0.6));
     g = mix(g, g * q.tint.rgb * 1.15, 0.6); g = g * (1.0 - dark) + q.tint.rgb * 0.018; g += (0.5 - in.uv.y) * 0.06 + 0.012;
+    if (open1) {   // the weather, through the window or on one card of it
+        if (q.uv.z < 0.001) { g = skyscape(in.uv, size.x / size.y, q.color, q.more.w, q.extra.w, e.see.w > 0.5); }
+        else { float2 o = p - q.uv.xy, h = q.uv.zw * 0.5; float sd = box(o, h, 0.029); if (sd < aa * 2.0) { g = mix(g, skyscape(o / q.uv.zw + 0.5, q.uv.z / q.uv.w, q.color, q.more.w, q.extra.w, e.see.w > 0.5), 1.0 - smoothstep(-aa, aa, sd)); } }
+    }
     float3 c = g;
     if (kind == 8) {   // a real opening: what you see through it depends on where you stand
         float3 w = at + rd * (0.045 / max(0.05, -rd.z)); float wd = box(float2(w.x, -w.y), size * 0.5 - 0.004, max(0.004, rad - 0.004));
@@ -397,22 +439,25 @@ static float4 quadC(VOut in, constant Eye& e, constant Quad& q, texture2d<float>
         c = mix(tone(v, e), c, smoothstep(0.0, 0.03, max(o.x, o.y)));
     } else if (kind == 1) {
         float2 t = in.uv - 0.5; float sa = size.x / size.y, ca = q.uv.w; if (ca > sa) { t.y *= ca / sa; } else { t.x *= sa / ca; }
-        if (q.look.z > 0.5) { c = float3(0.01); if (abs(t.x) <= 0.5 && abs(t.y) <= 0.5) { float z = q.uv.x; float2 pan = clamp(q.uv.yz, 0.5 / z, 1.0 - 0.5 / z), su = t / z + pan; if (q.bend.y > 1.5) { su.y = (clamp(su.y, 0.002, 0.998) + e.who.x) * 0.5; } else if (q.bend.y > 0.5) { su.x = (clamp(su.x, 0.002, 0.998) + e.who.x) * 0.5; } c = clear1(ui, su, e.see.z, e.see.w > 0.5).rgb; } }
+        if (q.look.z > 0.5) { c = float3(0.01); if (abs(t.x) <= 0.5 && abs(t.y) <= 0.5) { float z = q.uv.x; float2 pan = clamp(q.uv.yz, 0.5 / z, 1.0 - 0.5 / z), su = t / z + pan; if (q.more.z != 0.0) { su.y += q.more.z; su.y = su.y > 1.0 ? 2.0 - su.y : abs(su.y); } if (q.bend.y > 1.5) { su.y = (clamp(su.y, 0.002, 0.998) + e.who.x) * 0.5; } else if (q.bend.y > 0.5) { su.x = (clamp(su.x, 0.002, 0.998) + e.who.x) * 0.5; } c = clear1(ui, su, e.see.z, e.see.w > 0.5).rgb; } }
     } else if (q.look.z > 0.5) {
-        if (q.extra.y > 0.01) { float hd = box(p - q.hover.xy, q.hover.zw * 0.5, min(q.hover.z, q.hover.w) * 0.42); c += (1.0 - smoothstep(-0.002, 0.001, hd)) * 0.2 * q.extra.y; }
+        if (q.extra.y > 0.01) { float hd = box(p - q.hover.xy, q.hover.zw * 0.5, min(q.hover.z, q.hover.w) * 0.42); c += (1.0 - smoothstep(-0.002, 0.001, hd)) * 0.13 * q.extra.y; }
         // the button you just pressed: it lights, and fades on its own
-        if (q.hoverFix.z > 0.01) { float pd = box(p - q.hit.xy, q.hit.zw * 0.5, min(q.hit.z, q.hit.w) * 0.34); c += ((1.0 - smoothstep(-0.0015, 0.0005, pd)) * 0.34 + exp(-max(pd, 0.0) * 130.0) * 0.16) * q.hoverFix.z * q.hitColor.rgb; }
+        if (q.hoverFix.z > 0.01) { float pd = box(p - q.hit.xy, q.hit.zw * 0.5, min(q.hit.z, q.hit.w) * 0.34); c += ((1.0 - smoothstep(-0.0015, 0.0005, pd)) * 0.2 + exp(-max(pd, 0.0) * 130.0) * 0.06) * q.hoverFix.z * q.hitColor.rgb; }
         // your hand shows through the window when it's in front of it
         if (q.hoverFix.w > 0.01 && e.depth.x > 0.5) {
             float2 hu = camUV(in.pos.xy, e), st = 1.6 / float2(real.get_width(), real.get_height()); float near = 0.0;
             for (int i = 0; i < 5; i++) { float2 o = i == 0 ? float2(0.0) : float2(i < 3 ? st.x : -st.x, i % 2 == 0 ? st.y : -st.y); near += 1.0 - smoothstep(in.z - 0.16, in.z - 0.03, deep(hu + o, real)); }
             float2 in1 = step(float2(0.0), hu) * step(hu, float2(1.0)); c = mix(c, tone(room.sample(s, hu).rgb, e) * 0.92, near * 0.2 * q.hoverFix.w * in1.x * in1.y);
         }
-        float4 t = clear1(ui, in.uv, e.see.z, e.see.w > 0.5); c = c * (1.0 - t.a) + t.rgb;
+        float2 tu = in.uv;
+        if (q.hoverFix.z > 0.01) { float pd = box(p - q.hit.xy, q.hit.zw * 0.5, min(q.hit.z, q.hit.w) * 0.34); if (pd < 0.001) { tu = ((p - q.hit.xy) * (1.0 + 0.07 * q.hoverFix.z) + q.hit.xy) / size + 0.5; } }   // what you press gives a little
+        float4 t = clear1(ui, tu, e.see.z, e.see.w > 0.5) * (1.0 - q.more.y); c = c * (1.0 - t.a) + t.rgb;
     }
     float2 up = nn, ld = normalize(float2(-0.5, -1.0)); float rim = smoothstep(-0.0016, -0.0004, d + aa * 1.6); float sp = pow(max(dot(up, ld), 0.0), 2.0) + 0.55 * pow(max(dot(up, -ld), 0.0), 3.0);
     float glow = smoothstep(-0.011, 0.0, d) * (1.0 - rim);
-    c += (rim * (0.2 + 0.68 * sp) * 0.8 + glow * (0.012 + 0.15 * sp)) * (kind == 8 ? 0.9 : q.extra.x) + q.look.y * 0.06;
+    float3 hue1 = float3(1.0); if (kind < 2 && q.more.x == 0.0 && q.eye.w > 0.01) { float w1 = saturate(in.uv.x * 0.7 + in.uv.y * 0.5); hue1 = mix(float3(0.42, 0.62, 1.0), float3(0.86, 0.50, 1.0), w1); c += hue1 * (exp(d * 95.0) * 0.55 + exp(d * 22.0) * 0.16) * q.eye.w; }
+    c += hue1 * (rim * (0.16 + 0.62 * sp) * 0.72 + glow * (0.008 + 0.11 * sp)) * (kind == 8 ? 0.9 : q.extra.x) + q.look.y * 0.02;
     return float4(c * a * fade, a * fade);
 }
 

@@ -60,13 +60,13 @@ extension Pen {
         let p = rounded(r, k), s = Swift.max(r.width / i.size.width, r.height / i.size.height), w = i.size.width * s, h = i.size.height * s
         c.saveGState(); p.addClip(); i.draw(in: CGRect(x: r.midX - w / 2, y: r.midY - h / 2, width: w, height: h))
         if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [UIColor(white: 0, alpha: 0).cgColor, UIColor(white: 0, alpha: shade).cgColor] as CFArray, locations: [0, 1]) { c.drawLinearGradient(g, start: CGPoint(x: r.midX, y: r.midY - r.height * 0.1), end: CGPoint(x: r.midX, y: r.maxY), options: []) }
-        c.restoreGState(); UIColor(white: 1, alpha: 0.3).setStroke(); p.lineWidth = 1.6; p.stroke()
+        c.restoreGState()
     }
     /// a card in two colors with a soft light in the corner
     func glowCard(_ r: CGRect, _ k: CGFloat, _ a: RGB, _ b: RGB) {
         let p = rounded(r, k), sp = CGColorSpaceCreateDeviceRGB(); c.saveGState(); p.addClip()
         if let g = CGGradient(colorsSpace: sp, colors: [a.ui(0.92).cgColor, b.ui(0.92).cgColor] as CFArray, locations: [0, 1]) { c.drawLinearGradient(g, start: CGPoint(x: r.minX, y: r.minY), end: CGPoint(x: r.maxX, y: r.maxY), options: []) }
         if let g = CGGradient(colorsSpace: sp, colors: [UIColor(white: 1, alpha: 0.34).cgColor, UIColor(white: 1, alpha: 0).cgColor] as CFArray, locations: [0, 1]) { c.drawRadialGradient(g, startCenter: CGPoint(x: r.minX + r.width * 0.2, y: r.minY), startRadius: 0, endCenter: CGPoint(x: r.minX + r.width * 0.2, y: r.minY), endRadius: r.width * 0.8, options: []) }
-        c.restoreGState(); UIColor(white: 1, alpha: 0.35).setStroke(); p.lineWidth = 1.6; p.stroke()
+        c.restoreGState()
     }
 }

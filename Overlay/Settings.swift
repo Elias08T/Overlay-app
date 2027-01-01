@@ -15,7 +15,7 @@ struct WindowState: Codable {
 
 struct Settings: Codable {
     // look
-    var textSize: Float = 12, windowSize: Float = 14, glassDark: Float = 4, glassBlur: Float = 8, round: Float = 7, rim: Float = 6, bend: Float = 8, shadow: Float = 5
+    var textSize: Float = 12, windowSize: Float = 14, glassDark: Float = 5, glassBlur: Float = 9, round: Float = 7, rim: Float = 5, bend: Float = 7, shadow: Float = 5
     // colors, each on its own
     var glassColor = 0, buttonColor = 0, pointerColor = 0, textColor = 0, accentColor = 6
     // shapes
@@ -25,7 +25,7 @@ struct Settings: Codable {
     // the picture: how much grain is smoothed away, how clear words on windows are, and contrast
     var grain: Float = 6, crisp: Float = 5, contrast: Float = 10
     // learns how grainy your camera is, and keeps the picture in step with your head
-    var learn = true, catchUp = true, seenGrain: Float = 0.03, steady = true, hdr = false
+    var learn = true, catchUp = true, seenGrain: Float = 0.03, steady = true, hdr = false, smooth = true, edge = 0
     // where you watch
     var place = 0
     // the slim bar beside your window
@@ -60,6 +60,7 @@ struct Settings: Codable {
         if old["rail"] == nil { s.dock = plain.dock; if s.glassBlur == 3 || s.glassBlur == 7 { s.glassBlur = plain.glassBlur }; if s.glassDark == 3 { s.glassDark = plain.glassDark } }   // the bar moved to the side of your window
         if old["grain"] == nil, s.glassBlur == 7 { s.glassBlur = plain.glassBlur; s.bend = max(s.bend, plain.bend) }   // clear glass instead of frosted
         if old["grain"] == nil { s.sharp = min(s.sharp, plain.sharp) }   // the old sharpening made grain worse
+        if old["edge"] == nil, s.glassColor == 0, s.glassDark == 4, s.glassBlur == 8 { s.glassDark = 5; s.glassBlur = 9; s.bend = 7; s.rim = min(s.rim, plain.rim) }   // the smoky glass from your pictures
         if s.lens > 1 { s.lens = 0 }
         return s
     }
@@ -77,9 +78,12 @@ enum Palette {
 /// A theme is only a starting point. Every part of it can be changed afterwards.
 struct Theme {
     let name: String, glass: Int, button: Int, pointer: Int, text: Int, accent: Int, dark: Float, fill: Int, shape: Int, blur: Float, bend: Float
+    var edge = 0
     static let all = [
-        Theme(name: "Liquid", glass: 0, button: 0, pointer: 0, text: 0, accent: 6, dark: 4, fill: 0, shape: 0, blur: 8, bend: 8),
-        Theme(name: "Clear", glass: 0, button: 0, pointer: 0, text: 0, accent: 0, dark: 3, fill: 0, shape: 0, blur: 3, bend: 8),
+        Theme(name: "Smoke", glass: 0, button: 0, pointer: 0, text: 0, accent: 6, dark: 5, fill: 0, shape: 0, blur: 9, bend: 7),
+        Theme(name: "Storm", glass: 1, button: 0, pointer: 0, text: 0, accent: 6, dark: 4, fill: 0, shape: 0, blur: 9, bend: 5),
+        Theme(name: "Glow", glass: 9, button: 0, pointer: 6, text: 0, accent: 9, dark: 4, fill: 0, shape: 0, blur: 7, bend: 8, edge: 1),
+        Theme(name: "Desk", glass: 0, button: 0, pointer: 0, text: 0, accent: 0, dark: 3, fill: 0, shape: 0, blur: 2, bend: 8),
         Theme(name: "Ocean", glass: 6, button: 6, pointer: 6, text: 0, accent: 7, dark: 4, fill: 0, shape: 0, blur: 5, bend: 6),
         Theme(name: "Ember", glass: 2, button: 2, pointer: 3, text: 0, accent: 3, dark: 5, fill: 1, shape: 1, blur: 7, bend: 4),
         Theme(name: "Opal", glass: 9, button: 4, pointer: 7, text: 0, accent: 4, dark: 3, fill: 1, shape: 0, blur: 6, bend: 8),
@@ -88,6 +92,6 @@ struct Theme {
     ]
     func apply(_ s: inout Settings) {
         s.glassColor = glass; s.buttonColor = button; s.pointerColor = pointer; s.textColor = text; s.accentColor = accent
-        s.glassDark = dark; s.buttonFill = fill; s.buttonShape = shape; s.glassBlur = blur; s.bend = bend
+        s.glassDark = dark; s.buttonFill = fill; s.buttonShape = shape; s.glassBlur = blur; s.bend = bend; s.edge = edge
     }
 }
