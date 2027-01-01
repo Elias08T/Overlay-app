@@ -118,8 +118,8 @@ extension Stage {
         // apps
         let a = CGRect(x: M, y: y + h + 20, width: p.w - M * 2, height: p.h - y - h - 20 - 36), c = 9, cw = a.width / CGFloat(c), ch = (a.height - 16) / 2; p.card(a, 48, 0.8)
         for (i, q) in Stage.apps.enumerated() {
-            let x = a.minX + (CGFloat(i % c) + 0.5) * cw, top = a.minY + 14 + CGFloat(i / c) * ch, d: CGFloat = 80, r = CGRect(x: x - d / 2, y: top, width: d, height: d)
-            p.orb(r, RGB(hex: q.1), RGB(hex: q.2)); p.symbol(Stage.look(q.0).1, x, r.midY, 36, .white, weight: .medium); p.text(Stage.look(q.0).0, x, r.maxY + 17, 22, .medium, align: 1, max: cw - 10)
+            let x = a.minX + (CGFloat(i % c) + 0.5) * cw, top = a.minY + 14 + CGFloat(i / c) * ch, d: CGFloat = 70, r = CGRect(x: x - d / 2, y: top, width: d, height: d)
+            p.orb(r, RGB(hex: q.1), RGB(hex: q.2)); p.symbol(Stage.look(q.0).1, x, r.midY, 32, .white, weight: .medium); p.text(Stage.look(q.0).0, x, r.maxY + 18, 21, .medium, align: 1, max: cw - 10)
             p.hits.append(Hit(rect: CGRect(x: x - cw / 2 + 6, y: top - 4, width: cw - 12, height: ch - 2), repeats: false) { [weak self] in self?.openApp(q.0) })
         }
     }

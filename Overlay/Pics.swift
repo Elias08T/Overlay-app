@@ -32,9 +32,10 @@ import UIKit
     /// a site's own icon, the one it gives an iPhone home screen
     func icon(_ site: String, _ then: @escaping () -> Void) -> UIImage? {
         guard let h = URL(string: site)?.host else { return nil }
-        for u in [better[h], "https://\(h)/apple-touch-icon.png", "https://\(h)/apple-touch-icon-precomposed.png"].compactMap({ $0 }) where !bad.contains(u) {
+        let known = WebApp.all.contains { $0.url.contains("//" + h) } || Browser.start.contains { $0.2.contains("//" + h) } || h.hasSuffix("netflix.com")
+        for u in [better[h], "https://\(h)/apple-touch-icon.png", "https://\(h)/apple-touch-icon-precomposed.png", known ? "https://www.google.com/s2/favicons?sz=128&domain=\(h)" : nil].compactMap({ $0 }) where !bad.contains(u) {
             guard let i = get(u, 180, then) else { return nil }
-            if i.size.width >= 56 { return i }; bad.insert(u)
+            if i.size.width >= (u.contains("s2/favicons") ? 32 : 56) { return i }; bad.insert(u)
         }
         return nil
     }

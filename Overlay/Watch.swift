@@ -84,6 +84,12 @@ extension Stage {
             self.show("watch", false); self.useVideo(u); self.show("film", true); self.player.play()
         }
     }
+    static let reels: [(UInt32, UInt32)] = [(0xd9a35a, 0x4a2a1c), (0x5a6f8f, 0x12161f), (0xe0608a, 0x3a1a5c), (0x6f7f6a, 0x171c18), (0xc25a4a, 0x2a1014), (0x5fae7a, 0x10302a), (0x8a7ad0, 0x1c1838), (0xc9c2b2, 0x3a3630)]
+    /// these films are so old their only pictures are title cards, so each gets a plain cover of its own
+    private func filmCover(_ p: Pen, _ r: CGRect, _ s: Show, _ k: CGFloat) {
+        let c = Stage.reels[max(0, Show.films.firstIndex(of: s) ?? 0) % Stage.reels.count]; p.glowCard(r, k, RGB(hex: c.0), RGB(hex: c.1))
+        p.words(s.name, r.minX + 20, r.minY + 22, 27, r.width - 40, 4, .bold, .white); p.text(s.year, r.minX + 20, r.maxY - 30, 23, .medium, UIColor(white: 1, alpha: 0.75))
+    }
     private func drawWatch(_ p: Pen) {
         let M: CGFloat = 40, again: () -> Void = { [weak self] in self?.redraw("watch") }, typing = typingTo == "watch"
         let q = CGRect(x: M, y: 34, width: 380, height: 76); p.button(q, "", on: typing) { [weak self] in guard let self else { return }; self.typingTo = "watch"; self.watchTab = 0; self.show("keys", true); self.redraw("keys") }
@@ -102,18 +108,19 @@ extension Stage {
             p.text(guide.failed ? "Couldn't reach the guide" : watchFor.isEmpty ? "Finding something good" : "Nothing called that", p.w / 2, p.h * 0.5, 46, .light, align: 1); if guide.failed { p.button(CGRect(x: p.w / 2 - 130, y: p.h * 0.58, width: 260, height: 84), "Try again", on: true, size: 33) { [weak self] in self?.guide.read() } }; return
         }
         func poster(_ r: CGRect, _ q: Show, _ k: CGFloat = 24) {
-            if let i = Pics.all.get(q.poster, 420, again) { p.photo(r, k, i, shade: 0) } else { p.card(r, k); p.words(q.name, r.minX + 18, r.minY + 20, 25, r.width - 36, 3, .semibold) }
+            if !q.film.isEmpty { filmCover(p, r, q, k) } else if let i = Pics.all.get(q.poster, 420, again) { p.photo(r, k, i, shade: 0) } else { p.card(r, k); p.words(q.name, r.minX + 18, r.minY + 20, 25, r.width - 36, 3, .semibold) }
             if q == s { UIColor(white: 1, alpha: 0.95).setStroke(); let o = p.rounded(r.insetBy(dx: 2.5, dy: 2.5), k - 2); o.lineWidth = 5; o.stroke() }
             p.hits.append(Hit(rect: r, repeats: false) { [weak self] in self?.watchOn = q })
         }
         // the one you're looking at
-        let left: CGFloat = side.isEmpty ? M : M + 262, h = CGRect(x: left, y: 134, width: p.w - left - M, height: 400), wide = guide.back(s).flatMap { Pics.all.get($0, 1280, again) }, tall = Pics.all.get(s.big, 900, again)
+        let left: CGFloat = side.isEmpty ? M : M + 262, h = CGRect(x: left, y: 134, width: p.w - left - M, height: 400), old = !s.film.isEmpty, wide = old ? nil : guide.back(s).flatMap { Pics.all.get($0, 1280, again) }, tall = old ? nil : Pics.all.get(s.big, 900, again)
         p.c.saveGState(); p.rounded(h, 44).addClip(); UIColor(red: 0.07, green: 0.08, blue: 0.11, alpha: 1).setFill(); UIBezierPath(rect: h).fill()
+        if old { let c = Stage.reels[max(0, Show.films.firstIndex(of: s) ?? 0) % Stage.reels.count]; p.glowCard(h, 44, RGB(hex: c.0), RGB(hex: c.1)); p.symbol("film", h.maxX - 230, h.midY, 210, UIColor(white: 1, alpha: 0.16), weight: .thin) }
         if let i = wide ?? tall { let k = max(h.width / i.size.width, h.height / i.size.height), w = i.size.width * k, g = i.size.height * k; i.draw(in: CGRect(x: h.midX - w / 2, y: wide == nil ? h.minY - (g - h.height) * 0.25 : h.midY - g / 2, width: w, height: g)) }
-        if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [UIColor(white: 0.03, alpha: 0.86).cgColor, UIColor(white: 0.03, alpha: 0.5).cgColor, UIColor(white: 0.03, alpha: 0).cgColor] as CFArray, locations: [0, 0.5, 1]) { p.c.drawLinearGradient(g, start: CGPoint(x: h.minX, y: 0), end: CGPoint(x: h.minX + h.width * 0.8, y: 0), options: []) }
+        if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [UIColor(white: 0.03, alpha: 0.95).cgColor, UIColor(white: 0.03, alpha: 0.8).cgColor, UIColor(white: 0.03, alpha: 0).cgColor] as CFArray, locations: [0, 0.5, 1]) { p.c.drawLinearGradient(g, start: CGPoint(x: h.minX, y: 0), end: CGPoint(x: h.minX + h.width * 0.8, y: 0), options: []) }
         p.c.restoreGState()
         let x = h.minX + 44; p.text(s.name, x, h.minY + 76, 58, .bold, .white, max: h.width * 0.62); p.text([s.score.map { String(format: "★ %.1f", $0) } ?? "", s.year, s.kinds, s.where1].filter { !$0.isEmpty }.joined(separator: "   "), x, h.minY + 132, 26, .medium, UIColor(white: 1, alpha: 0.85), max: h.width * 0.62)
-        p.words(s.about, x, h.minY + 162, 26, h.width * 0.5, 4, .regular, UIColor(white: 1, alpha: 0.8))
+        p.words(s.about, x, h.minY + 162, 26, h.width * 0.5, 3, .regular, UIColor(white: 1, alpha: 0.85))
         let go = s.film.isEmpty ? (s.where1.isEmpty ? "Where to watch" : "Watch on \(s.where1)") : "Play", gw = min(460, p.width(go, p.font(30, .semibold)) + 130)
         p.button(CGRect(x: x, y: h.maxY - 106, width: gw, height: 76), "", on: true) { [weak self] in self?.play(s) }; p.symbol("play.fill", x + 42, h.maxY - 68, 26, UIColor(white: 0.1, alpha: 1)); p.text(go, x + 70, h.maxY - 68, 30, .semibold, UIColor(white: 0.1, alpha: 1), max: gw - 90)
         // down the side, and along the bottom

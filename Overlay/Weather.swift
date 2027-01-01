@@ -122,8 +122,8 @@ extension Stage {
         UIColor(white: 0.1, alpha: 0.16).setFill(); p.rounded(r, 44).fill(); p.card(r, 44, 0.7)
         p.text("This week", r.minX + 34, r.minY + 50, 32, .semibold); f.setLocalizedDateFormatFromTemplate("EEE")
         for (i, d) in sky.days.prefix(7).enumerated() {
-            let y = r.minY + 90 + (CGFloat(i) + 0.5) * row, x0 = r.minX + 222, w = r.width - 222 - 100
-            p.text(i == 0 ? "Today" : f.string(from: d.at), r.minX + 34, y, 30, .medium); p.symbol(Sky.look(d.code).1, r.minX + 150, y, 31, .white, weight: .regular); p.text(deg(d.low), x0 - 8, y, 29, .regular, p.soft, align: 2)
+            let y = r.minY + 90 + (CGFloat(i) + 0.5) * row, x0 = r.minX + 258, w = r.width - 258 - 112
+            p.text(i == 0 ? "Today" : f.string(from: d.at), r.minX + 34, y, 30, .medium); p.symbol(Sky.look(d.code).1, r.minX + 142, y, 30, .white, weight: .regular); p.text(deg(d.low), x0 - 6, y, 29, .regular, p.soft, align: 2)
             UIColor(white: 1, alpha: 0.2).setFill(); p.rounded(CGRect(x: x0 + 12, y: y - 5, width: w, height: 10), 5).fill()
             let u = CGFloat((d.low - lo) / (hi - lo)) * w, v = CGFloat((d.high - lo) / (hi - lo)) * w, bar = CGRect(x: x0 + 12 + u, y: y - 5, width: max(10, v - u), height: 10)
             p.c.saveGState(); p.rounded(bar, 5).addClip(); if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [UIColor(red: 0.5, green: 0.8, blue: 1, alpha: 1).cgColor, UIColor(red: 1, green: 0.82, blue: 0.45, alpha: 1).cgColor] as CFArray, locations: [0, 1]) { p.c.drawLinearGradient(g, start: CGPoint(x: x0, y: 0), end: CGPoint(x: x0 + w, y: 0), options: []) }; p.c.restoreGState()

@@ -314,7 +314,7 @@ static float3 skyscape(float2 uv, float wide, float4 k, float day, float t, bool
     float3 top = mix(float3(0.015, 0.03, 0.085), float3(0.10, 0.30, 0.66), day), low = mix(float3(0.07, 0.10, 0.20), float3(0.50, 0.71, 0.90), day);
     low = mix(low, float3(0.93, 0.53, 0.38), dusk * 0.8); top = mix(top, float3(0.20, 0.19, 0.42), dusk * 0.6);
     top = mix(top, float3(dot(top, float3(0.33))) * float3(0.66, 0.74, 0.86), gray); low = mix(low, float3(dot(low, float3(0.33))) * float3(0.74, 0.81, 0.90), gray);
-    float3 c = mix(top, low, smoothstep(0.0, 1.05, uv.y)); float2 sun = float2(wide * 0.27, 0.20); float ds = length(p - sun);
+    float3 c = mix(top, low, smoothstep(0.0, 1.05, uv.y)); float2 sun = float2(wide * (wide > 1.6 ? 0.07 : 0.27), 0.20); float ds = length(p - sun);
     if (day < 0.4 && k.x < 0.85) { float2 g = p * 34.0, id = floor(g); float h = hash2(id + 3.0); float2 o = fract(g) - 0.5 - (float2(hash2(id + 9.0), hash2(id + 17.0)) - 0.5) * 0.7; c += step(0.82, h) * exp(-dot(o, o) * 150.0) * (0.5 + 0.5 * sin(t * (0.6 + h) + h * 60.0)) * (1.0 - day * 2.5) * (1.0 - uv.y * 0.8); }
     float3 glow = mix(float3(0.62, 0.72, 0.95), mix(float3(1.0, 0.95, 0.82), float3(1.0, 0.72, 0.45), dusk), smoothstep(0.1, 0.4, day)); float clear = 1.0 - gray;
     c += glow * (exp(-ds * 3.2) * 0.34 + exp(-ds * 13.0) * 0.5) * clear * mix(0.5, 1.0, day); c = mix(c, glow * 1.08, smoothstep(0.066, 0.060, ds) * clear * mix(0.85, 1.0, day));
