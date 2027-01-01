@@ -33,12 +33,28 @@ extension Stage {
         case "setup6": setupStep = 6; by["setup"]!.open = true; place(by["setup"]!); by["setup"]!.repaint(set)
         case "keys": show("notes", true); show("keys", true)
         case "hello": greeted = false; greet()
+        case "play": show("play", true)
+        case "lens": show("lens", true)
+        case "comfort": page = 3; show("fit", true)
+        case "game": startGame(); DispatchQueue.main.asyncAfter(deadline: .now() + 3.4) { self.game.score = 240; self.game.chain = 7; self.game.next = CACurrentMediaTime() + 99
+            self.game.stars = [Star(yaw: -0.2, pitch: 0.02, dist: 2.2, pace: 0, kind: 0, spin: 1), Star(yaw: 0.16, pitch: -0.1, dist: 1.6, pace: 0, kind: 1, spin: 2, lit: 1), Star(yaw: 0.05, pitch: 0.06, dist: 3.2, pace: 0, kind: 2, spin: 3), Star(yaw: -0.06, pitch: -0.16, dist: 1.1, pace: 0, kind: 0, spin: 4)]; self.by["score"]!.repaint(self.set) }
+        case "film": gfxFilm(); show("film", true); player.pause()
+        case "cinema": gfxFilm(); show("film", true); cinema()
         case "guide": show("guide", true)
         case "portal": show("portal", true)
         case "board": strokes = [Stroke(color: 0, width: 12, points: (0...40).map { V2(0.2 + Float($0) * 0.012, 0.45 + 0.1 * sinf(Float($0) * 0.35)) })]; show("board", true)
         case "wall": show("clock", true); toWall(by["clock"]!); show("notes", true)
         default: for w in ["notes", "clock", "planet"] { show(w, true) }
         }
+    }
+    /// a still standing in for a 3D video: each half is one eye's picture
+    private func gfxFilm() {
+        let c = CGContext(data: nil, width: 1920, height: 1080, bitsPerComponent: 8, bytesPerRow: 7680, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        for e in 0..<2 { let x = CGFloat(e) * 960; c.saveGState(); c.clip(to: CGRect(x: x, y: 0, width: 960, height: 1080))
+            let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [UIColor(red: 0.98, green: 0.5, blue: 0.24, alpha: 1).cgColor, UIColor(red: 0.16, green: 0.1, blue: 0.42, alpha: 1).cgColor] as CFArray, locations: [0, 1])!
+            c.drawLinearGradient(g, start: CGPoint(x: 0, y: 200), end: CGPoint(x: 0, y: 1080), options: [.drawsBeforeStartLocation]); c.setFillColor(UIColor(red: 1, green: 0.88, blue: 0.6, alpha: 1).cgColor); c.fillEllipse(in: CGRect(x: x + 400, y: 330, width: 170, height: 340))
+            c.setFillColor(UIColor(red: 0.07, green: 0.05, blue: 0.16, alpha: 1).cgColor); c.move(to: CGPoint(x: x, y: 0)); for i in 0...24 { c.addLine(to: CGPoint(x: x + CGFloat(i) * 40 + CGFloat(e) * 10, y: 250 + 120 * abs(sin(CGFloat(i) * 0.9)) * (1 + 0.3 * sin(CGFloat(i) * 2.3)))) }; c.addLine(to: CGPoint(x: x + 960, y: 0)); c.fillPath(); c.restoreGState() }
+        film3D = 1; filmStill = c.makeImage().flatMap { gfx.texture(of: $0) }; by["film"]!.mediaAspect = 16 / 9
     }
     private func demoHand(_ s: String) -> (V3, Bool, Bool)? {
         func on(_ p: Panel, _ x: Float, _ y: Float) -> V3 { let k = p.id == "center" ? Float(1.15) : p.scale * set.windowSize / 10; return simd_normalize(M4(at: p.pos, facing: p.facing).move(V3(x * p.w * k, y * p.h * k, 0))) }

@@ -11,6 +11,7 @@ struct Eye {            // one per eye
     float4 depth;       // hide behind real things: on, nearest distance that counts, slack; fill the edges
     float4 mem;         // where the remembered room was seen from, and how far its walls are
     float4 night;       // how dark it is, how far the light has spread, floor height
+    float4 who;         // which eye, 0 left 1 right
     float4x4 head;      // head rotation in the room
 };
 struct Quad {
@@ -27,6 +28,7 @@ struct Quad {
     float4 hitColor;
     float4 eye;         // your eye, measured from this window
     float4 more;        // planet picture ready, ring picture ready, sky ready, planet size
+    float4 bend;        // how curved, 3D video (1 side by side, 2 top and bottom), light it throws, slices
 };
 struct VOut { float4 pos [[position]]; float2 uv; float z; };
 
@@ -132,8 +134,19 @@ fragment float4 backF(VOut in [[stage_in]], constant Eye& e [[buffer(0)]], textu
 }
 
 vertex VOut quadV(uint i [[vertex_id]], constant Quad& q [[buffer(1)]]) {
-    float2 p = float2(i & 1, i >> 1);
-    VOut o; o.pos = q.mvp * float4((p.x - 0.5) * q.size.x, (0.5 - p.y) * q.size.y, 0, 1); o.uv = p; o.z = o.pos.w; return o;
+    float2 p = float2(float(i >> 1) / max(1.0, q.bend.w), float(i & 1)); float x = (p.x - 0.5) * q.size.x, z = 0.0;
+    if (q.bend.x > 0.0001) { float a = x * q.bend.x; x = sin(a) / q.bend.x; z = (1.0 - cos(a)) / q.bend.x; }   // wraps around you, like a cinema screen
+    VOut o; o.pos = q.mvp * float4(x, (0.5 - p.y) * q.size.y, z, 1); o.uv = p; o.z = o.pos.w; return o;
+}
+// undoes what the viewer's lenses do: straight lines come out straight, and the color fringes near the edge close up
+struct Warp { float4 mid; float4 lens; float4 area; };
+fragment float4 warpF(VOut in [[stage_in]], constant Warp& w [[buffer(0)]], texture2d<float> scene [[texture(0)]]) {
+    constexpr sampler s(filter::linear, address::clamp_to_edge);
+    float2 o = in.pos.xy - w.mid.xy; float2 t = o * w.lens.z; float r = dot(t, t), f = 1.0 + w.lens.x * r + w.lens.y * r * r, c = w.lens.w * r;
+    float2 a = w.mid.zw + o * f * (1.0 - c), b = w.mid.zw + o * f, d = w.mid.zw + o * f * (1.0 + c), z = float2(scene.get_width(), scene.get_height());
+    if (b.x < w.area.x || b.x > w.area.y || b.y < 0.0 || b.y > z.y) { return float4(0, 0, 0, 1); }
+    float3 k = float3(scene.sample(s, a / z).r, scene.sample(s, b / z).g, scene.sample(s, d / z).b);
+    float2 e = smoothstep(0.0, 14.0, min(float2(b.x - w.area.x, b.y), float2(w.area.y - b.x, z.y - b.y))); return float4(k * e.x * e.y, 1);
 }
 static float box(float2 p, float2 b, float r) { float2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
 
@@ -193,8 +206,21 @@ static float4 quadC(VOut in, constant Eye& e, constant Quad& q, texture2d<float>
     constexpr sampler m(filter::linear, mip_filter::linear, address::clamp_to_edge, max_anisotropy(8));
     float2 size = q.size.xy, p = (in.uv - 0.5) * size; int kind = int(q.size.w + 0.5); float fade = q.look.x;
     if (kind == 2) {
-        float d = box(p, (size - 0.3) * 0.5, 0.05); float k = 1.0 - smoothstep(-0.02, 0.14, d);
-        float a = k * k * 0.07 * q.extra.x * fade; return float4(0, 0, 0, a);
+        float mar = q.hover.x > 0.0 ? q.hover.x : 0.3, d = box(p, (size - mar) * 0.5, 0.05); float k = 1.0 - smoothstep(-0.02, 0.14, d);
+        float a = k * k * 0.07 * q.extra.x * fade; float3 g = float3(0.0);
+        if (q.bend.z > 0.01) {   // the screen lights the air around it, in the colors nearest that edge
+            float2 u = clamp(p / (size - mar) + 0.5, 0.06, 0.94); if (q.bend.y > 1.5) { u.y *= 0.5; } else if (q.bend.y > 0.5) { u.x *= 0.5; } for (int i = 0; i < 20; i++) { float a1 = float(i) * 2.39996, r1 = 0.3 * sqrt((float(i) + 0.5) / 20.0); g += ui.sample(s, clamp(u + float2(cos(a1), sin(a1)) * r1, 0.02, 0.98), level(4.0)).rgb; }
+            float l = 1.0 - smoothstep(-0.02, mar * 0.5, d); g *= l * l * l * q.bend.z * fade / 20.0;
+        }
+        return float4(g, a);
+    }
+    if (kind == 9) {   // a glowing ball
+        float2 v = (in.uv - 0.5) * 2.0; float r = length(v), R0 = 0.5, pix = fwidth(r), hot = q.color.w; float3 col = q.color.rgb;
+        float body = 1.0 - smoothstep(R0 - pix, R0 + pix, r); float2 nv = v / R0; float nz = sqrt(max(0.0, 1.0 - dot(nv, nv))); float3 n = float3(nv.x, -nv.y, nz);
+        float rimL = pow(1.0 - nz, 2.2), key = max(dot(n, normalize(float3(-0.45, 0.7, 0.55))), 0.0), spec = pow(key, 42.0), core = pow(nz, 3.0);
+        float swirl = 0.5 + 0.5 * sin(n.x * 5.0 + sin(n.y * 6.0 + q.extra.w * 1.3) * 1.4 + q.extra.w); float3 c = col * (0.22 + 0.5 * core * (0.7 + 0.5 * swirl) + 0.9 * rimL) + spec * 0.9 + hot * 0.35;
+        float halo = exp(-max(0.0, r - R0) * 7.5) * (1.0 - body) * (0.5 + 0.5 * hot) * (1.0 - smoothstep(0.8, 1.0, r));
+        float a = body * 0.94; return float4(c * body + col * halo * 0.8, a + halo * 0.12) * fade;
     }
     if (kind == 3) {
         float r = length(in.uv - 0.5) * 2.0, press = q.color.w, k = mix(0.46, 0.3, press), a = 0; float3 col = q.color.rgb; int st = int(q.extra.z + 0.5);
@@ -252,7 +278,7 @@ static float4 quadC(VOut in, constant Eye& e, constant Quad& q, texture2d<float>
         c = mix(tone(v, e), c, smoothstep(0.0, 0.03, max(o.x, o.y)));
     } else if (kind == 1) {
         float2 t = in.uv - 0.5; float sa = size.x / size.y, ca = q.uv.w; if (ca > sa) { t.y *= ca / sa; } else { t.x *= sa / ca; }
-        if (q.look.z > 0.5) { c = float3(0.01); if (abs(t.x) <= 0.5 && abs(t.y) <= 0.5) { float z = q.uv.x; float2 pan = clamp(q.uv.yz, 0.5 / z, 1.0 - 0.5 / z); c = ui.sample(m, t / z + pan, bias(-0.5)).rgb; } }
+        if (q.look.z > 0.5) { c = float3(0.01); if (abs(t.x) <= 0.5 && abs(t.y) <= 0.5) { float z = q.uv.x; float2 pan = clamp(q.uv.yz, 0.5 / z, 1.0 - 0.5 / z), su = t / z + pan; if (q.bend.y > 1.5) { su.y = (clamp(su.y, 0.002, 0.998) + e.who.x) * 0.5; } else if (q.bend.y > 0.5) { su.x = (clamp(su.x, 0.002, 0.998) + e.who.x) * 0.5; } c = ui.sample(m, su, bias(-0.5)).rgb; } }
     } else if (q.look.z > 0.5) {
         if (q.extra.y > 0.01) { float hd = box(p - q.hover.xy, q.hover.zw * 0.5, min(q.hover.z, q.hover.w) * 0.42); c += (1.0 - smoothstep(-0.002, 0.001, hd)) * 0.2 * q.extra.y; }
         // the button you just pressed: it lights, and fades on its own

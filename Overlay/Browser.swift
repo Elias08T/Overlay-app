@@ -11,6 +11,8 @@ import Metal
     private(set) var texture: MTLTexture?
     /// when you last touched the page, so it's copied quickly while you use it and gently while you read
     private var used = 0.0
+    /// games and video need every picture
+    var live = false
     static let size = CGSize(width: 1180, height: 700)
     static let start: [(String, String, String)] = [("YouTube", "play.rectangle", "https://m.youtube.com"), ("Google", "magnifyingglass", "https://www.google.com"), ("Gmail", "envelope", "https://mail.google.com"), ("Calendar", "calendar", "https://calendar.google.com"), ("Docs", "doc.text", "https://docs.google.com"), ("Notion", "square.grid.2x2", "https://www.notion.so"), ("GitHub", "chevron.left.forwardslash.chevron.right", "https://github.com"), ("Discord", "bubble.left.and.bubble.right", "https://discord.com/app"), ("Instagram", "camera", "https://www.instagram.com")]
 
@@ -38,7 +40,8 @@ import Metal
     }
     /// Copies the page to the window. Only the snapshot itself happens here. The rest is done off to the side, so your hands stay smooth.
     func copy(now: Double) {
-        guard !busy, web.url != nil, now - last > (now - used < 2 ? 1 / 30 : 1 / 15) else { return }
+        let wait: Double = live ? 1.0 / 60 : now - used < 2 ? 1.0 / 30 : 1.0 / 15
+        guard !busy, web.url != nil, now - last > wait else { return }
         busy = true; last = now
         let c = WKSnapshotConfiguration(); c.afterScreenUpdates = false
         c.snapshotWidth = NSNumber(value: 1600 / Double(max(1, web.traitCollection.displayScale)))
@@ -103,7 +106,7 @@ import Metal
         let u = dir.appendingPathComponent((name as NSString).lastPathComponent); saving[ObjectIdentifier(d)] = u; completionHandler(u)
     }
     func downloadDidFinish(_ d: WKDownload) { if let u = saving.removeValue(forKey: ObjectIdentifier(d)) { onFile?(u) } }
-    func webView(_ w: WKWebView, didCommit n: WKNavigation!) { onChange?() }
+    func webView(_ w: WKWebView, didCommit n: WKNavigation!) { let h = w.url?.host ?? ""; live = ["youtube.com", "xbox.com", "geforcenow.com", "luna.amazon.com", "twitch.tv", "netflix.com"].contains { h.hasSuffix($0) }; onChange?() }
     func webView(_ w: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures f: WKWindowFeatures) -> WKWebView? { if let u = a.request.url, u.scheme == "https" { w.load(URLRequest(url: u)) }; return nil }
 }
 

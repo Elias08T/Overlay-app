@@ -6,6 +6,9 @@ A mixed reality desk for an iPhone in a VR viewer. Your real room, with glass wi
 - Browser, Claude, notes, photos, video, calendar, clock and timer
 - Your Windows laptop's screen, with its mouse and keyboard, over your own Wi-Fi
 - A dot at your fingertips. Pinch to press, hold the bar to move a window, look at your palm and pinch for your controls
+- Starfall, a game you play with your hands, and a hub for cloud games
+- Curved cinema screen for your videos, flat or 3D, with a glow that spills into the room
+- Lens correction you tune to your own viewer
 - Write in the air, leave notes around the room, and end a sum with = to solve it
 - A portal into space, real 360 places, and 3D print files at their real size
 - Every color, shape and size is yours to change

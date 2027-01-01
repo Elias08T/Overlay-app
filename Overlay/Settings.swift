@@ -22,6 +22,10 @@ struct Settings: Codable {
     var buttonShape = 0, buttonFill = 0, font = 0, pointerStyle = 0, pointerSize: Float = 9
     // room
     var bright: Float = 10, warm: Float = 5, color: Float = 10, sharp: Float = 5
+    // video and screens
+    var curve: Float = 4, glow: Float = 5
+    // your viewer's lenses
+    var lensFix: Float = 4, fringe: Float = 2
     // comfort
     var eyeGap: Float = 3, roomSize: Float = 12.5, dockHeight: Float = 5, edgeFade: Float = 3
     // hands
