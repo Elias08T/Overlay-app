@@ -35,7 +35,8 @@ final class Canvas {
     }
 }
 
-struct Hit { let rect: CGRect; let repeats: Bool; let action: () -> Void }
+/// slide is for things you drag: it gets how far you moved, as a share of the button's size
+struct Hit { let rect: CGRect; let repeats: Bool; let action: () -> Void; var slide: ((V2) -> Void)? = nil }
 
 /// Drawing tools that follow your settings, and remember where the buttons are.
 final class Pen {

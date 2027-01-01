@@ -111,9 +111,12 @@ fragment float4 backF(VOut in [[stage_in]], constant Eye& e [[buffer(0)]], textu
     constexpr sampler s(filter::linear, address::clamp_to_edge);
     float2 u = camUV(in.pos.xy, e);
     float2 px = 1.0 / float2(room.get_width(), room.get_height());
-    float3 c = room.sample(s, u).rgb;
-    float3 b = (room.sample(s, u + float2(px.x, 0)).rgb + room.sample(s, u - float2(px.x, 0)).rgb + room.sample(s, u + float2(0, px.y)).rgb + room.sample(s, u - float2(0, px.y)).rgb) * 0.25;
-    c = clamp(c + clamp((c - b) * e.grade.w, -0.09, 0.09), 0.0, 1.0);
+    // sharpens by how much room each spot has, so edges get crisp without halos or boosted grain
+    float2 st = max(px, fwidth(u)) * 0.9; float3 c = room.sample(s, u).rgb;
+    float3 c1 = room.sample(s, u + float2(st.x, 0)).rgb, c2 = room.sample(s, u - float2(st.x, 0)).rgb, c3 = room.sample(s, u + float2(0, st.y)).rgb, c4 = room.sample(s, u - float2(0, st.y)).rgb;
+    float3 mn = min(c, min(min(c1, c2), min(c3, c4))), mx = max(c, max(max(c1, c2), max(c3, c4)));
+    float3 kk = -sqrt(saturate(min(mn, 1.0 - mx) / max(mx, 0.001))) * clamp(e.grade.w, 0.0, 1.1) * 0.2;
+    c = saturate((c + (c1 + c2 + c3 + c4) * kk) / (1.0 + 4.0 * kk));
     float2 f = smoothstep(float2(0), float2(0.06), u) * smoothstep(float2(0), float2(0.06), 1.0 - u);
     float2 o = max(abs(u - 0.5) - 0.5, 0.0);
     float3 far = blur.sample(s, clamp(u, 0.04, 0.96)).rgb * 0.42 * exp(-3.0 * length(o));

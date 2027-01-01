@@ -15,7 +15,7 @@ struct WindowState: Codable {
 
 struct Settings: Codable {
     // look
-    var textSize: Float = 12, windowSize: Float = 12, glassDark: Float = 3, glassBlur: Float = 4, round: Float = 7, rim: Float = 6, bend: Float = 6, shadow: Float = 5
+    var textSize: Float = 12, windowSize: Float = 12, glassDark: Float = 3, glassBlur: Float = 7, round: Float = 7, rim: Float = 6, bend: Float = 6, shadow: Float = 5
     // colors, each on its own
     var glassColor = 0, buttonColor = 0, pointerColor = 0, textColor = 0, accentColor = 6
     // shapes
@@ -23,16 +23,28 @@ struct Settings: Codable {
     // room
     var bright: Float = 10, warm: Float = 5, color: Float = 10, sharp: Float = 5
     // comfort
-    var eyeGap: Float = 3, roomSize: Float = 11, dockHeight: Float = 5, edgeFade: Float = 5
+    var eyeGap: Float = 3, roomSize: Float = 12.5, dockHeight: Float = 5, edgeFade: Float = 5
     // hands
     var aim = 0, dotSpeed: Float = 5, easyPinch: Float = 5, outline = false, flips = 2, holdStill = false
+    var shortcuts = false, flipBack = false, airZoom = false
     var fingers = ["web", "claude", "keys", "hide"]
     // more
-    var sounds: Float = 5, clock24 = false, dock = 0, freeShape = true, lens = 0, walls = true, solid = true, fill = true, nightLight = true, taps = true, voice = false, laptopZoom: Float = 10
+    var sounds: Float = 5, clock24 = false, dock = 0, freeShape = true, lens = 0, walls = true, solid = false, fill = false, nightLight = true, taps = true, voice = false, laptopZoom: Float = 10
+
+    /// which version of the hands and camera these were saved with
+    var made = 2
 
     static let key = "settings.v1"
+    /// Keeps everything you chose, even when a new version adds things to choose.
     static func load() -> Settings {
-        guard let d = UserDefaults.standard.data(forKey: key), let s = try? JSONDecoder().decode(Settings.self, from: d) else { return Settings() }
+        let plain = Settings()
+        guard let d = UserDefaults.standard.data(forKey: key), let old = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any], let p = try? JSONEncoder().encode(plain), var all = (try? JSONSerialization.jsonObject(with: p)) as? [String: Any] else { return plain }
+        for (k, v) in old where all[k] != nil { all[k] = v }
+        guard let m = try? JSONSerialization.data(withJSONObject: all), var s = try? JSONDecoder().decode(Settings.self, from: m) else { return plain }
+        if old["made"] == nil {   // from the first version: your look stays, the parts that didn't work are set fresh
+            s.aim = plain.aim; s.easyPinch = plain.easyPinch; s.fill = false; s.solid = false; s.roomSize = max(s.roomSize, plain.roomSize); s.glassBlur = max(s.glassBlur, plain.glassBlur); s.holdStill = false; s.lens = 0; s.made = 2
+        }
+        if s.lens > 1 { s.lens = 0 }
         return s
     }
     func save() { if let d = try? JSONEncoder().encode(self) { UserDefaults.standard.set(d, forKey: Settings.key) } }
@@ -50,7 +62,7 @@ enum Palette {
 struct Theme {
     let name: String, glass: Int, button: Int, pointer: Int, text: Int, accent: Int, dark: Float, fill: Int, shape: Int, blur: Float, bend: Float
     static let all = [
-        Theme(name: "Liquid", glass: 0, button: 0, pointer: 0, text: 0, accent: 6, dark: 3, fill: 0, shape: 0, blur: 4, bend: 6),
+        Theme(name: "Liquid", glass: 0, button: 0, pointer: 0, text: 0, accent: 6, dark: 3, fill: 0, shape: 0, blur: 7, bend: 6),
         Theme(name: "Ocean", glass: 6, button: 6, pointer: 6, text: 0, accent: 7, dark: 4, fill: 0, shape: 0, blur: 5, bend: 6),
         Theme(name: "Ember", glass: 2, button: 2, pointer: 3, text: 0, accent: 3, dark: 5, fill: 1, shape: 1, blur: 7, bend: 4),
         Theme(name: "Opal", glass: 9, button: 4, pointer: 7, text: 0, accent: 4, dark: 3, fill: 1, shape: 0, blur: 6, bend: 8),

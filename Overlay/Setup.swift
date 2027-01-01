@@ -10,7 +10,7 @@ extension Stage {
     func greet() {
         guard !greeted else { return }; greeted = true
         setupStep = knows ? -1 : 0
-        let o = panels.filter { $0.open && !$0.isDock }.map { $0.id }
+        let o = panels.filter { $0.open && !$0.isDock && $0.parent == nil }.map { $0.id }; savedWindows = states()
         by["setup"]!.open = true; afterSetup = o; quiet = true; o.forEach { show($0, false) }; quiet = false
         by["setup"]!.open = false; helloAt = CACurrentMediaTime(); helloFrom = head; tracing = !knows
         helloArt[0].draw(width: 1500, height: 560) { c in
@@ -47,7 +47,7 @@ extension Stage {
         guard tracing || set.outline else { return }
         let c = Palette.at(set.accentColor)
         for h in hands where now - h.seen < 0.2 && h.joints.count == 21 {
-            let lead = h.speed * min(0.06, handLag)
+            let lead = h.speed * h.lead(shownTime)
             let p = h.joints.map { head.position + simd_normalize($0 + lead) * 0.6 }
             func stroke(_ a: Int, _ b: Int) {
                 let d = p[b] - p[a], l = simd_length(d); guard l > 0.001, l < 0.3 else { return }
@@ -59,10 +59,10 @@ extension Stage {
             stroke(5, 9); stroke(9, 13); stroke(13, 17)
         }
     }
-    private func toStep(_ n: Int) { setupStep = n; practice = 0 }
+    private func toStep(_ n: Int) { setupStep = n; practice = 0; triedPalm = false }
     private func finish() {
         UserDefaults.standard.set(true, forKey: "setupDone"); set.save(); tracing = false
-        by["setup"]!.open = false; afterSetup.forEach { show($0, true) }; afterSetup = []; saveWindows(); tick(.close)
+        by["setup"]!.open = false; afterSetup = []; use(savedWindows); savedWindows = []; dockAt = head.position; by["dock"]!.home.x = angles(head.forward).yaw; saveWindows(); tick(.close)
     }
 
     func drawSetup(_ p: Pen) {
@@ -83,7 +83,7 @@ extension Stage {
 
         if setupStep < 0 {   // welcome back
             p.text("Welcome back", L, 100, 58, .light); say("This is how you left it. Still good?", 170)
-            let theme = Stage.match(set), rows = [("Look", theme), ("Eye spacing", "\(Int(set.eyeGap)) of 8"), ("Dot", ["Hand dot", "Looking", "Touch"][min(2, max(0, set.aim))] + ", speed \(Int(set.dotSpeed))"), ("Pinch", "ease \(Int(set.easyPinch)) of 10"), ("Lens", ["Walk", "Wide", "Auto"][min(2, max(0, set.lens))]), ("Text", "size \(Int(set.textSize))")]
+            let theme = Stage.match(set), rows = [("Look", theme), ("Eye spacing", "\(Int(set.eyeGap)) of 8"), ("Aim with", ["Fingertips", "Looking", "Trackpad"][min(2, max(0, set.aim))]), ("Pinch", "ease \(Int(set.easyPinch)) of 10"), ("Camera", set.lens == 1 ? "Seated, wider" : "Walk around"), ("Text", "size \(Int(set.textSize))")]
             for (i, r) in rows.enumerated() { let x = i % 2 == 0 ? L : mid + 20, y = 262 + CGFloat(i / 2) * 120; p.text(r.0, x, y, 28, .regular, p.soft); p.text(r.1, x, y + 46, 40, .medium, max: mid - 110) }
             p.button(CGRect(x: L, y: low, width: 400, height: 96), "Change something", size: 34) { [weak self] in self?.toStep(1) }
             p.button(CGRect(x: R - 400, y: low, width: 400, height: 96), "All good", on: true, size: 36) { [weak self] in self?.finish() }
@@ -93,7 +93,7 @@ extension Stage {
         p.text(Stage.steps[min(setupStep, Stage.steps.count - 1)], L, 96, 56, .light)
         switch setupStep {
         case 0:
-            p.text("Hold a hand up in front of you.", L, 230, 42, .medium); p.text("The lines show where I see it. Put the dot on a button,", L, 300, 38, max: R - L); p.text("then tap your thumb and finger together.", L, 352, 38)
+            p.text("Hold a hand up in front of you.", L, 230, 42, .medium); p.text("The dot sits at your fingertips. Put it on a button,", L, 300, 38, max: R - L); p.text("then tap your thumb and finger together.", L, 352, 38)
             say("Two minutes to set it up around you, and it remembers.", 450)
             p.button(CGRect(x: L, y: low, width: 260, height: 96), "Skip", size: 34) { [weak self] in self?.finish() }
             p.button(CGRect(x: R - 400, y: low, width: 400, height: 96), "Set it up", on: true, size: 36) { [weak self] in self?.toStep(1) }
@@ -108,16 +108,17 @@ extension Stage {
             p.text("Turn slowly and look at each wall.", L, 230, 42, .medium); p.text(camera.lensNow == .wide ? "Walls need the Walk lens." : n == 0 ? "Looking for walls" : n == 1 ? "Found 1 wall or ceiling" : "Found \(n) walls and ceilings", L, 320, 46, .medium, p.accent)
             say("Windows can then lie flat on them. Stay in one clear spot.", 410); say("Keep away from stairs, and watch for pets at your feet.", 458); back(); next()
         case 3:
-            dial(160, "Dot speed", \.dotSpeed, 1, 10, "Slower", "Faster"); dial(268, "Dot size", \.pointerSize, 1, 24, "Smaller", "Bigger"); dial(376, "Pinch", \.easyPinch, 0, 10, "Stricter", "Easier")
+            dial(186, "Dot size", \.pointerSize, 1, 24, "Smaller", "Bigger"); dial(304, "Pinch", \.easyPinch, 0, 10, "Stricter", "Easier")
+            say("Presses by itself? Make it stricter. Misses you? Make it easier.", 436)
             let done = practice >= 3
             p.text(done ? "Nice. That's working." : "Try it. Pinch each one.", L, 556, 38, .medium)
             for i in 0..<3 { let x: CGFloat = [640, 800, 960][i]; p.button(CGRect(x: x, y: 500, width: 110, height: 110), "", on: practice > i, size: 40, symbol: practice > i ? "checkmark" : "circle") { [weak self] in guard let self else { return }; if self.practice == i { self.practice += 1 } } }
             say("The lines over your hand turn off after setup. Turn them back on in Settings, Hands.", 660); back(); next()
         case 4:
-            pick(160, "Aim with", \.aim, ["Hand dot", "Looking", "Touch"])
-            pick(268, "Camera", \.lens, ["Walk", "Wide", "Auto"]) { [weak self] i in if i < 2 { self?.change(to: i == 0 ? .walk : .wide) } }
+            pick(160, "Aim with", \.aim, ["Fingertips", "Looking", "Trackpad"])
+            pick(268, "Camera", \.lens, ["Walk around", "Seated, wider"]) { [weak self] i in self?.change(to: i == 0 ? .walk : .wide) }
             pick(376, "Dock", \.dock, ["Always", "Look down", "Off"])
-            say("Walk pins windows to your room. Wide sees more, best sitting still.", 512); say("Auto picks for you as you move.", 558)
+            say("Walk around pins windows to your room, so you can move past them.", 512); say("Seated shows more at once, but windows turn with you.", 558)
             p.button(CGRect(x: L, y: 600, width: 520, height: 84), set.holdStill ? "Hold still to press: on" : "Hold still to press: off", on: set.holdStill, size: 31) { [weak self] in self?.set.holdStill.toggle() }
             back(); next()
         case 5:
@@ -129,7 +130,9 @@ extension Stage {
             dial(450, "Text size", \.textSize, 7, 20, "Smaller", "Bigger"); dial(556, "Window size", \.windowSize, 6, 20, "Smaller", "Bigger")
             say("Every color and shape can be changed one by one in Settings.", 688); back(); next()
         case 6:
-            for (i, l) in [("Hold the bar under a window", "move it"), ("Tap the bar", "lay it flat on the wall"), ("Pinch a corner", "stretch it to any shape"), ("Pinch both hands, pull apart", "hold 2 seconds to zoom"), ("Palm up", "opens your controls"), ("Flip your wrist twice", "bring everything back")].enumerated() { let y = 186 + CGFloat(i) * 82; p.text(l.0, L, y, 36, .medium); p.text(l.1, R, y, 33, .regular, p.soft, align: 2) }
+            p.text(triedPalm ? "That's it. Same again closes them." : "Try it. Look at your open palm, then pinch.", L, 196, 42, .medium, triedPalm ? p.accent : p.ink, max: R - L)
+            say("That opens your controls. They stay where they open until you close them.", 258)
+            for (i, l) in [("Hold the bar under a window", "move it"), ("Pull a corner", "change its size"), ("The square beside the bar", "lay it flat on a wall"), ("Pinch and drag a page", "scroll it")].enumerated() { let y = 350 + CGFloat(i) * 82; p.text(l.0, L, y, 36, .medium); p.text(l.1, R, y, 33, .regular, p.soft, align: 2) }
             back(); next()
         default:
             p.text("It's all saved on this phone.", L, 230, 42, .medium); say("Next time it checks with you first, so you won't redo this.", 310); say("Change anything in Settings, More, Run setup again.", 358)

@@ -82,7 +82,7 @@ extension Stage {
         set.textSize = d.textSize; set.windowSize = d.windowSize; set.bright = d.bright; set.glassDark = max(4, d.glassDark); set.pointerSize = max(set.pointerSize, d.pointerSize); set.roomSize = d.roomSize
         set.color = d.color; set.warm = d.warm; set.edgeFade = min(set.edgeFade, d.edgeFade); set.textColor = 0; set.glassColor = 0; set.pointerColor = 0; set.buttonColor = 0; set.accentColor = d.accentColor; set.dock = 0; set.dockHeight = d.dockHeight
         handsOff = false; around = false; spread = []
-        for p in panels where p.id != "model" { p.scale = 1; if p.wall == nil, !p.fixedShape { p.w = p.w0; p.h = p.h0 }; if p.wall != nil { free(p); p.pos = head.position + simd_normalize(p.pos - head.position) * 1.25; p.facing = head.position } }
+        for p in panels where p.id != "model" { p.scale = 1; if p.wall == nil, !p.fixedShape { p.w = p.w0; p.h = p.h0 }; if p.wall != nil { free(p); p.pos = head.position + simd_normalize(p.pos - head.position) * 1.25; p.facing = head.position; p.pinAt = nil } }
         recenter(); redrawAll(); banner("checkmark.circle", "Your screen is back to normal", "Nothing you wrote was changed.")
     }
     /// both palms up for three seconds does it without needing to see or press anything

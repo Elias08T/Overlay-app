@@ -1,0 +1,72 @@
+#if targetEnvironment(simulator)
+import UIKit
+import simd
+
+/// Only for checking the app without a phone. A picture stands in for the camera, and pretend hands play through the real code.
+extension Stage {
+    func demo() {
+        let env = ProcessInfo.processInfo.environment, scene = env["OVERLAY_SCENE"] ?? "windows"
+        guard let path = env["OVERLAY_ROOM"], let px = Stage.pixels(path, 1920, 1440) else { return }
+        let wall = Wall(id: UUID(), place: M4(V4(1, 0, 0, 0), V4(0, 0, 1, 0), V4(0, -1, 0, 0), V4(0, 0, -2.6, 1)), center: V3(0, 0, 0), half: V2(4, 3), turn: 0, ceiling: false)
+        let t0 = CACurrentMediaTime(); var step = 0, hand: (V3, Bool, Bool)?
+        _ = Timer.scheduledTimer(withTimeInterval: 1 / 60, repeats: true) { [weak self] _ in MainActor.assumeIsolated {
+            guard let self else { return }
+            let now = CACurrentMediaTime(), t = now - t0
+            let h = M4(simd_quatf(angle: Float(sin(t * 0.7)) * 0.006, axis: V3(0, 1, 0)))
+            self.camera.feed(Shot(pixels: px, lens: V4(0.72, 0.96, 0.5, 0.5), aspect: 4 / 3, head: h, time: now, wide: false, depth: nil), [wall])
+            func at(_ n: Int, _ s: Double, _ go: () -> Void) { if step == n, t > s { step += 1; go() } }
+            at(0, 1.2) { self.split = scene != "flat"; self.demoClear(); self.demoScene(scene); if let f = self.demoHand(scene) { hand = f } }
+            at(1, 4) { self.redrawAll() }
+            if let q = hand { let d = simd_normalize(q.0 + V3(sinf(Float(t) * 9), cosf(Float(t) * 7), 0) * 0.0006); self.gotHandsDemo(d, q.1, q.2, now) }
+        } }
+    }
+    private func demoClear() { quiet = true; helloAt = nil; for p in panels where p.open && !p.isDock { show(p.id, false) }; quiet = false }
+    private func demoScene(_ s: String) {
+        note = "Ideas for the desk\nWrite the opening paragraph"
+        switch s {
+        case "controls": show("clock", true); toggleCenter()
+        case "web": browser.go("https://en.wikipedia.org/wiki/Saturn"); show("web", true); by["web"]!.isMedia = true
+        case "settings": page = 1; show("fit", true)
+        case "hands": page = 4; show("fit", true)
+        case "setup": setupStep = 0; by["setup"]!.open = true; place(by["setup"]!); by["setup"]!.repaint(set)
+        case "setup6": setupStep = 6; by["setup"]!.open = true; place(by["setup"]!); by["setup"]!.repaint(set)
+        case "keys": show("notes", true); show("keys", true)
+        case "hello": greeted = false; greet()
+        case "wall": show("clock", true); toWall(by["clock"]!); show("notes", true)
+        default: for w in ["notes", "clock", "planet"] { show(w, true) }
+        }
+    }
+    private func demoHand(_ s: String) -> (V3, Bool, Bool)? {
+        func on(_ p: Panel, _ x: Float, _ y: Float) -> V3 { let k = p.id == "center" ? Float(1.15) : p.scale * set.windowSize / 10; return simd_normalize(M4(at: p.pos, facing: p.facing).move(V3(x * p.w * k, y * p.h * k, 0))) }
+        switch s {
+        case "controls": return (on(by["center"]!, 0.36, -0.1), false, false)
+        case "palm": return (simd_normalize(V3(0.12, -0.12, -1)), false, true)
+        case "windows": return (simd_normalize(M4(at: by["notes"]!.pos, facing: by["notes"]!.facing).move(V3(0, -by["notes"]!.h * set.windowSize / 20 - 0.043, 0))), false, false)
+        case "keys": return (on(by["keys"]!, 0.1, 0.1), false, false)
+        default: return nil
+        }
+    }
+    private func gotHandsDemo(_ d: V3, _ pinch: Bool, _ palm: Bool, _ now: Double) {
+        let s = HandSample(dir: d, gap: pinch ? 0.12 : 0.9, size: 0.2, side: -1, face: palm ? 0.5 : -0.3, open: 1.7, thumbTo: [0.9, 0.9, 0.9, 0.9], tips: [d, d, d, d], nib: d, time: now)
+        reader.onHands?([s], now)
+    }
+    static func pixels(_ path: String, _ w: Int, _ h: Int) -> CVPixelBuffer? {
+        guard let i = UIImage(contentsOfFile: path)?.cgImage else { return nil }
+        var b: CVPixelBuffer?
+        CVPixelBufferCreate(nil, w, h, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, [kCVPixelBufferMetalCompatibilityKey: true, kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &b)
+        guard let b, let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        let k = max(CGFloat(w) / CGFloat(i.width), CGFloat(h) / CGFloat(i.height)), iw = CGFloat(i.width) * k, ih = CGFloat(i.height) * k
+        c.interpolationQuality = .high; c.draw(i, in: CGRect(x: (CGFloat(w) - iw) / 2, y: (CGFloat(h) - ih) / 2, width: iw, height: ih))
+        let s = c.data!.assumingMemoryBound(to: UInt8.self)
+        CVPixelBufferLockBaseAddress(b, []); defer { CVPixelBufferUnlockBaseAddress(b, []) }
+        let y = CVPixelBufferGetBaseAddressOfPlane(b, 0)!.assumingMemoryBound(to: UInt8.self), yr = CVPixelBufferGetBytesPerRowOfPlane(b, 0)
+        let u = CVPixelBufferGetBaseAddressOfPlane(b, 1)!.assumingMemoryBound(to: UInt8.self), ur = CVPixelBufferGetBytesPerRowOfPlane(b, 1)
+        for j in 0..<h { for x in 0..<w {
+            let q = s + (j * w + x) * 4, r = Float(q[0]), g = Float(q[1]), l = Float(q[2]), v = 0.2126 * r + 0.7152 * g + 0.0722 * l
+            y[j * yr + x] = UInt8(clamp(v, 0, 255))
+            if j % 2 == 0, x % 2 == 0 { u[j / 2 * ur + x] = UInt8(clamp((l - v) / 1.8556 + 128, 0, 255)); u[j / 2 * ur + x + 1] = UInt8(clamp((r - v) / 1.5748 + 128, 0, 255)) }
+        } }
+        return b
+    }
+}
+#endif
