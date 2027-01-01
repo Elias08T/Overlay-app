@@ -161,7 +161,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
     /// puts a window in front of where you face now, beside the others instead of on top of them
     func place(_ p: Panel) {
         guard p.parent == nil else { return }
-        let f = angles(head.forward), fixed = ["banner", "caption", "setup", "center", "keys"].contains(p.id)
+        let f = angles(head.forward), fixed = ["banner", "caption", "setup", "center", "keys", "signin"].contains(p.id)
         let others = panels.filter { $0 !== p && $0.open && !$0.isDock && $0.parent == nil && !["banner", "caption", "center", "keys"].contains($0.id) }
         func crowd(_ x: Float) -> Float {
             others.reduce(0) { n, q in
@@ -882,7 +882,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
                 out.append(Quad(u: u, model: m, tex: nil))
             } else {
                 let shine = set.glow > 0.1 && p.canCurve && p.isMedia && (p.id == "film" || cinemaOn && p.id == cinemaId) ? media(p) : nil, edge: Float = shine != nil ? 1.1 : 0.3
-                var sh = u; sh.size = V4(p.w + edge, p.h + edge, 0, 2); sh.extra.x = set.shadow; sh.hover = V4(edge, 0, 0, 0); sh.bend.y = p.id == "film" ? Float(film3D) : 0; sh.bend.z = shine != nil ? set.glow * (cinemaOn ? 0.16 : 0.09) : 0; out.append(Quad(u: sh, model: part(0, shine != nil ? 0 : -0.018, -0.012), tex: shine))
+                var sh = u; sh.size = V4(p.w + edge, p.h + edge, 0, 2); sh.extra.x = set.shadow; sh.hover = V4(edge, 0, 0, 0); sh.bend.y = p.id == "film" ? Float(film3D) : 0; sh.bend.z = shine != nil ? set.glow * (cinemaOn ? (set.place < 3 ? 0.045 : 0.09) : 0.08) : 0; out.append(Quad(u: sh, model: part(0, shine != nil ? 0 : -0.018, -0.012), tex: shine))
                 u.size = V4(p.w, p.h, p.corner * (0.25 + set.round * 0.15), p.isMedia ? 1 : 0)
                 if p.id == "model" { if solid == nil { var u2 = u; u2.size = V4(p.w, p.h, 0.02, 0); u2.look.z = p.canvas?.texture != nil ? 1 : 0; out.append(Quad(u: u2, model: m, tex: p.canvas?.texture)) }; bars(p, m * M4(scale: 1 / max(0.01, k)), front, base, &out, k); rest(p); continue }
                 if p.id == "portal" {

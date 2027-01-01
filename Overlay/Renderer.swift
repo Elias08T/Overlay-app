@@ -80,8 +80,8 @@ final class Renderer {
         if let b = queue.makeCommandBuffer(), let e = b.makeBlitCommandEncoder() { e.generateMipmaps(for: t); e.endEncoding(); b.commit() }
         return t
     }
-    private func target(_ w: Int, _ h: Int, _ usage: MTLTextureUsage) -> MTLTexture? {
-        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)
+    private func target(_ w: Int, _ h: Int, _ usage: MTLTextureUsage, mips: Bool = false) -> MTLTexture? {
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: mips)
         d.usage = usage; d.storageMode = .private
         return device.makeTexture(descriptor: d)
     }
@@ -104,7 +104,7 @@ final class Renderer {
         guard s.time != lastTime, let ty = plane(s.pixels, 0, .r8Unorm), let tc = plane(s.pixels, 1, .rg8Unorm), let y = CVMetalTextureGetTexture(ty), let c = CVMetalTextureGetTexture(tc) else { return }
         lastTime = s.time
         if room == nil || room!.width != y.width || room!.height != y.height {
-            room = target(y.width, y.height, [.renderTarget, .shaderRead])
+            room = target(y.width, y.height, [.renderTarget, .shaderRead], mips: true)
             small = target(320, max(8, 320 * y.height / y.width), [.renderTarget, .shaderRead])
             blurred = target(320, max(8, 320 * y.height / y.width), [.shaderWrite, .shaderRead])
         }
@@ -116,6 +116,7 @@ final class Renderer {
             var full = V4(1, 0, 0, 0); e.setFragmentBytes(&full, length: MemoryLayout<V4>.stride, index: 0)
             e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3); e.endEncoding()
         }
+        if let r = room, let e = cb.makeBlitCommandEncoder() { e.generateMipmaps(for: r); e.endEncoding() }   // softer copies, so glass blurs smoothly
         if let a = small, let b = blurred { gauss.encode(commandBuffer: cb, sourceTexture: a, destinationTexture: b) }
         let td = shot(depth: s)
         real = td.flatMap { CVMetalTextureGetTexture($0) }; keepDepth = td

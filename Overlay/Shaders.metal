@@ -293,6 +293,9 @@ static float4 clear1(texture2d<float> t, float2 u, float crisp, bool light) {
     return c * 0.25;
 }
 
+// how soft a copy to read, so the spots touch each other and no edge shows up twice
+static float taps0(float wide, float across) { return max(0.0, log2(max(1.0, wide * 0.026 * across * 0.62))); }
+
 // kinds: 0 glass, 1 media, 2 shadow, 3 pointer, 4 plain picture, 5 planet, 6 corner arc, 7 zoomed camera, 8 a portal
 static float4 quadC(VOut in, constant Eye& e, constant Quad& q, texture2d<float> room, texture2d<float> blur, texture2d<float> photo, texture2d<float> ui, texture2d<float> mem, texture2d<float> planet, texture2d<float> ring, texture2d<float> sky, texture2d<float, access::read> real) {
     constexpr sampler s(filter::linear, address::clamp_to_edge);
@@ -340,7 +343,7 @@ static float4 quadC(VOut in, constant Eye& e, constant Quad& q, texture2d<float>
     float aa;
     float3 ro = q.eye.xyz, at = float3(p.x, -p.y, 0.0), rd = normalize(at - ro);   // the look, measured from the window itself
     if (kind == 5) { return heaven(ro, rd, float3(0.0), q.more.w, e, q, planet, ring, mem) * fade; }
-    float rad = min(q.size.z, min(size.x, size.y) * 0.5), d = box(p, size * 0.5, rad); aa = fwidth(d); float a = 1.0 - smoothstep(-aa, aa, d); if (a < 0.003) { discard_fragment(); }
+    float rad = min(q.size.z, min(size.x, size.y) * 0.5), d = box(p, size * 0.5, rad); aa = fwidth(d); float a = 1.0 - smoothstep(-2.0 * aa, 0.0, d); if (a < 0.003) { discard_fragment(); }
     // liquid glass: the edge is a curved lens, so it bends the room most right at the rim
     float lip = min(0.05, min(size.x, size.y) * 0.42), t0 = saturate(1.0 + d / lip);
     float bow = (1.0 - sqrt(max(0.0, 1.0 - t0 * t0))) * q.hoverFix.x, per = aa > 0.0 ? 1.0 / aa : 400.0;
@@ -349,8 +352,9 @@ static float4 quadC(VOut in, constant Eye& e, constant Quad& q, texture2d<float>
     float2 push = -nn * bow * lip * per * 1.7;
     float2 u = camUV(in.pos.xy + push, e), ur = camUV(in.pos.xy + push * 0.9, e), ub = camUV(in.pos.xy + push * 1.1, e); float wide = q.look.w * (1.0 - 0.5 * t0);
     // Clear glass: a true soft focus. Mixing a sharp picture with a blurry one is what makes glass look foggy
+    constexpr sampler soft1(filter::linear, mip_filter::linear, address::clamp_to_edge); float lod = taps0(wide, float(room.get_width()));
     float3 g = float3(0.0); int taps = wide < 0.02 ? 1 : e.see.w > 0.5 ? 7 : 14;
-    for (int i = 0; i < taps; i++) { float t = float(i) * 2.39996, r = wide * 0.026 * sqrt((float(i) + 0.5) / float(taps)) * (taps > 1 ? 1.0 : 0.0); float2 o = float2(cos(t), sin(t) * 1.33) * r; g += float3(room.sample(s, ur + o).r, room.sample(s, u + o).g, room.sample(s, ub + o).b); }
+    for (int i = 0; i < taps; i++) { float t = float(i) * 2.39996, r = wide * 0.026 * sqrt((float(i) + 0.5) / float(taps)) * (taps > 1 ? 1.0 : 0.0); float2 o = float2(cos(t), sin(t) * 1.33) * r; g += float3(room.sample(soft1, ur + o, level(lod)).r, room.sample(soft1, u + o, level(lod)).g, room.sample(soft1, ub + o, level(lod)).b); }
     g /= float(taps); if (wide > 0.3) { g = mix(g, float3(blur.sample(s, ur).r, blur.sample(s, u).g, blur.sample(s, ub).b), smoothstep(0.3, 0.75, wide)); }
     float2 out2 = max(abs(u - 0.5) - 0.47, 0.0); float beyond = smoothstep(0.0, 0.03, max(out2.x, out2.y));
     if (beyond > 0.0 && e.depth.w > 0.5) { float4 old = remembered(in.pos.xy + push, e, mem); g = mix(g, mix(g * 0.5, old.rgb, old.a), beyond); }
