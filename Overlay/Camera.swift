@@ -44,6 +44,8 @@ final class Camera: NSObject, ARSessionDelegate, AVCaptureVideoDataOutputSampleB
     private var wideLens = V4(0.4, 0.53, 0.5, 0.5), wideReady = false
     private(set) var lensNow: Lens = .walk
     private(set) var note = ""
+    /// keeps bright windows from washing out, on phones that can
+    var wantHDR = false
     /// the phone can sit in the viewer either way round
     var flipped = false
     var onShot: ((Shot) -> Void)?
@@ -79,7 +81,8 @@ final class Camera: NSObject, ARSessionDelegate, AVCaptureVideoDataOutputSampleB
         c.planeDetection = [.vertical, .horizontal]
         if ARWorldTrackingConfiguration.supportsFrameSemantics(.smoothedSceneDepth) { c.frameSemantics.insert(.smoothedSceneDepth) }
         let f = ARWorldTrackingConfiguration.supportedVideoFormats.filter { $0.framesPerSecond >= 60 }
-        if let best = f.max(by: { $0.imageResolution.width * $0.imageResolution.height < $1.imageResolution.width * $1.imageResolution.height }) { c.videoFormat = best }
+        let hdr = f.filter { $0.isVideoHDRSupported }; c.videoHDRAllowed = wantHDR && !hdr.isEmpty
+        if let best = (c.videoHDRAllowed ? hdr : f).max(by: { $0.imageResolution.width * $0.imageResolution.height < $1.imageResolution.width * $1.imageResolution.height }) { c.videoFormat = best }
         note = "Walk, \(Int(c.videoFormat.imageResolution.width)) × \(Int(c.videoFormat.imageResolution.height))"
         ar.run(c, options: [])
     }
@@ -215,7 +218,7 @@ final class Camera: NSObject, ARSessionDelegate, AVCaptureVideoDataOutputSampleB
     private var seenCount = 0
     func startGrain(_ g: Float) { grain = g }
     private func learnGrain(_ p: CVPixelBuffer) {
-        seenCount += 1; guard seenCount % 30 == 1 else { return }
+        seenCount += 1; guard seenCount % 30 == 1, [kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange].contains(CVPixelBufferGetPixelFormatType(p)) else { return }
         CVPixelBufferLockBaseAddress(p, .readOnly); defer { CVPixelBufferUnlockBaseAddress(p, .readOnly) }
         guard let a = CVPixelBufferGetBaseAddressOfPlane(p, 0) else { return }
         if let g = Camera.grain(a.assumingMemoryBound(to: UInt8.self), CVPixelBufferGetWidthOfPlane(p, 0), CVPixelBufferGetHeightOfPlane(p, 0), CVPixelBufferGetBytesPerRowOfPlane(p, 0)) { grain += (g - grain) * (seenCount < 200 ? 0.35 : 0.1) }

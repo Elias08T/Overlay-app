@@ -9,18 +9,27 @@ extension Stage {
         guard let path = env["OVERLAY_ROOM"], let px = Stage.pixels(path, 1920, 1440) else { return }
         let wall = Wall(id: UUID(), place: M4(V4(1, 0, 0, 0), V4(0, 0, 1, 0), V4(0, -1, 0, 0), V4(0, 0, -2.6, 1)), center: V3(0, 0, 0), half: V2(4, 3), turn: 0, ceiling: false)
         _ = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { print(scene, Int(CACurrentMediaTime()), "fps", Int(self?.fps ?? 0)); fflush(stdout) } }
+        let grains = scene.hasPrefix("noisy") ? (1...5).compactMap { Stage.pixels(path, 1920, 1440, grain: 14, seed: UInt64($0)) } : []
         let t0 = CACurrentMediaTime(); var step = 0, hand: (V3, Bool, Bool)?
         _ = Timer.scheduledTimer(withTimeInterval: 1 / 60, repeats: true) { [weak self] _ in MainActor.assumeIsolated {
             guard let self else { return }
             let now = CACurrentMediaTime(), t = now - t0
             let h = M4(simd_quatf(angle: Float(sin(t * 0.7)) * 0.003, axis: V3(0, 1, 0)))
-            self.camera.feed(Shot(pixels: px, lens: V4(0.72, 0.96, 0.5, 0.5), aspect: 4 / 3, head: h, time: now, wide: false, depth: nil), [wall])
+            self.camera.feed(Shot(pixels: grains.isEmpty ? px : grains[Int(t * 30) % grains.count], lens: V4(0.72, 0.96, 0.5, 0.5), aspect: 4 / 3, head: h, time: now, wide: false, depth: nil), [wall])
             func at(_ n: Int, _ s: Double, _ go: () -> Void) { if step == n, t > s { step += 1; go() } }
             at(0, 1.2) { self.split = scene != "flat"; self.sheet.isHidden = self.split; self.demoClear(); self.demoScene(scene); if let f = self.demoHand(scene) { hand = f } }
             at(1, 4) { self.redrawAll() }
             if let q = hand { let d = simd_normalize(q.0 + V3(sinf(Float(t) * 9), cosf(Float(t) * 7), 0) * 0.0006); self.gotHandsDemo(d, q.1, q.2, now) }
         } }
     }
+    /// a live video call from this page to itself, to see that streamed pictures reach the window
+    private static let loop = """
+    <body style="margin:0;background:#123;color:#fff;font:28px sans-serif"><div id=t>starting</div><video id=a autoplay muted playsinline style="width:48%"></video> <video id=b autoplay muted playsinline style="width:48%"></video><script>
+    const c=document.createElement('canvas');c.width=1280;c.height=720;const g=c.getContext('2d');let n=0;setInterval(()=>{n++;g.fillStyle='hsl('+n%360+',80%,50%)';g.fillRect(0,0,1280,720);g.fillStyle='#fff';g.font='200px sans-serif';g.fillText(n,300,430)},33);
+    const s=c.captureStream(30);a.srcObject=s;const p=new RTCPeerConnection(),q=new RTCPeerConnection();let st='';p.onicecandidate=e=>q.addIceCandidate(e.candidate);q.onicecandidate=e=>p.addIceCandidate(e.candidate);q.ontrack=e=>{b.srcObject=e.streams[0]};q.onconnectionstatechange=()=>st=q.connectionState;s.getTracks().forEach(t=>p.addTrack(t,s));
+    (async()=>{await p.setLocalDescription(await p.createOffer());await q.setRemoteDescription(p.localDescription);await q.setLocalDescription(await q.createAnswer());await p.setRemoteDescription(q.localDescription)})().catch(e=>st=''+e);
+    setInterval(()=>t.textContent='left: direct '+a.videoWidth+'  right: streamed '+b.videoWidth+' '+st+' standalone '+navigator.standalone,500)</script></body>
+    """
     private func demoClear() { quiet = true; helloAt = nil; for p in panels where p.open && !p.isDock { show(p.id, false) }; quiet = false }
     private func demoScene(_ s: String) {
         note = "Ideas for the desk\nWrite the opening paragraph"
@@ -29,6 +38,13 @@ extension Stage {
         case "controls2": gfxFilm(); show("film", true); player.pause(); toggleCenter()
         case "web": browser.open("https://en.wikipedia.org/wiki/Saturn"); show("web", true)
         case "home": show("home", true)
+        case "store": homePage = 2; show("home", true)
+        case "mine": homePage = 1; myApps = Array(WebApp.all.prefix(7)); show("home", true)
+        case "noisy": by["home"]!.open = false; set.steady = true
+        case "noisyoff": by["home"]!.open = false; set.steady = false
+        case "gfn": browser.open("https://play.geforcenow.com"); show("web", true)
+        case "xbox": browser.open("https://www.xbox.com/play/games/fortnite/BT5P2X999VH2"); show("web", true)
+        case "stream": browser.home = false; show("web", true); browser.web.loadHTMLString(Stage.loop, baseURL: URL(string: "https://example.com"))
         case "webstart": show("web", true)
         case "lake": set.place = 1; gfxFilm(); show("film", true); cinema()
         case "stars": set.place = 2; gfxFilm(); show("film", true); cinema()
@@ -79,7 +95,7 @@ extension Stage {
         let s = HandSample(dir: d, gap: pinch ? 0.12 : 0.9, size: 0.2, side: -1, face: palm ? 0.5 : -0.3, open: 1.7, thumbTo: [0.9, 0.9, 0.9, 0.9], tips: [d, d, d, d], nib: d, time: now)
         reader.onHands?([s], now)
     }
-    static func pixels(_ path: String, _ w: Int, _ h: Int) -> CVPixelBuffer? {
+    static func pixels(_ path: String, _ w: Int, _ h: Int, grain: Float = 0, seed: UInt64 = 1) -> CVPixelBuffer? {
         guard let i = UIImage(contentsOfFile: path)?.cgImage else { return nil }
         var b: CVPixelBuffer?
         CVPixelBufferCreate(nil, w, h, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, [kCVPixelBufferMetalCompatibilityKey: true, kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &b)
@@ -90,9 +106,11 @@ extension Stage {
         CVPixelBufferLockBaseAddress(b, []); defer { CVPixelBufferUnlockBaseAddress(b, []) }
         let y = CVPixelBufferGetBaseAddressOfPlane(b, 0)!.assumingMemoryBound(to: UInt8.self), yr = CVPixelBufferGetBytesPerRowOfPlane(b, 0)
         let u = CVPixelBufferGetBaseAddressOfPlane(b, 1)!.assumingMemoryBound(to: UInt8.self), ur = CVPixelBufferGetBytesPerRowOfPlane(b, 1)
+        var sd = seed
         for j in 0..<h { for x in 0..<w {
             let q = s + (j * w + x) * 4, r = Float(q[0]), g = Float(q[1]), l = Float(q[2]), v = 0.2126 * r + 0.7152 * g + 0.0722 * l
-            y[j * yr + x] = UInt8(clamp(v, 0, 255))
+            var n: Float = 0; if grain > 0 { for _ in 0..<3 { sd = sd &* 6364136223846793005 &+ 1442695040888963407; n += Float((sd >> 33) % 2000) / 1000 - 1 } }
+            y[j * yr + x] = UInt8(clamp(v + n * grain, 0, 255))
             if j % 2 == 0, x % 2 == 0 { u[j / 2 * ur + x] = UInt8(clamp((l - v) / 1.8556 + 128, 0, 255)); u[j / 2 * ur + x + 1] = UInt8(clamp((r - v) / 1.5748 + 128, 0, 255)) }
         } }
         return b

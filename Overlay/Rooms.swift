@@ -141,7 +141,7 @@ extension Stage {
         for (i, q) in Browser.start.enumerated() {
             let r = CGRect(x: x0 + CGFloat(i % 5) * (w + g), y: p.h * 0.2 + CGFloat(i / 5) * 190, width: w, height: 170)
             p.button(r, "", radius: 34) { [weak self] in self?.browser.open(q.2); self?.typingTo = "web" }
-            p.symbol(q.1, r.midX, r.midY - 24, 54, p.ink); p.text(q.0, r.midX, r.maxY - 38, 32, .regular, align: 1)
+            let k = Stage.apps[[0, 6, 4, 8, 3, 9, 13, 1, 12, 10][i % 10]], o = CGRect(x: r.midX - 44, y: r.minY + 20, width: 88, height: 88); p.orb(o, RGB(hex: k.1), RGB(hex: k.2)); p.symbol(q.1, o.midX, o.midY, 40, .white, weight: .regular); p.text(q.0, r.midX, r.maxY - 34, 30, .regular, align: 1)
         }
         let open = browser.tabs.indices.filter { browser.tabs[$0].url != nil }; if open.isEmpty { return }
         p.text("Still open", x0, p.h * 0.72, 32, .regular, p.soft)
@@ -165,11 +165,12 @@ extension Stage {
         func add(_ s: String, on: Bool = false, _ a: @escaping () -> Void) { p.button(CGRect(x: x, y: 12, width: b, height: b), "", on: on, size: 34, symbol: s, a); x += b + 12 }
         add("chevron.left") { [weak self] in self?.browser.back() }
         add("house", on: !go) { [weak self] in guard let self else { return }; self.browser.home = true; self.typingTo = "webbar"; self.browser.onChange?() }
-        let w = p.w - x - 16 - 4 * (b + 12)
+        let w = p.w - x - 16 - 5 * (b + 12), site = thisSite
         p.button(CGRect(x: x, y: 12, width: w, height: b), typing && !typed.isEmpty ? typed : go ? browser.address : "Search or type an address", on: typing, size: 34) { [weak self] in self?.typingTo = "webbar"; self?.typed = ""; self?.show("keys", true); self?.redraw("keys") }
         x += w + 12
         add("arrow.clockwise") { [weak self] in self?.browser.web.reload() }
         add("person.crop.circle") { [weak self] in guard let self, !self.browser.home else { return }; self.askToSignIn(self.browser) }
+        add("pin", on: site.map { myApps.contains($0) } ?? false) { [weak self] in if let a = self?.thisSite { self?.toggleApp(a) } }
         add("popcorn", on: cinemaOn) { [weak self] in self?.cinema() }
         add("keyboard", on: by["keys"]?.open == true) { [weak self] in self?.show("keys") }
     }
@@ -291,9 +292,7 @@ extension Stage {
             for (i, k) in Look.all.enumerated() { p.button(CGRect(x: 60 + CGFloat(i) * lw, y: y, width: lw - 12, height: 82), k.name, on: k.on(set), size: 30) { [weak self] in guard let self else { return }; k.apply(&self.set); self.redrawAll() } }
             y += 110
             slide("Smooth the grain", \.grain, 0, 10); slide("Room sharpness", \.sharp, 0, 10); slide("Text clarity", \.crisp, 0, 10); slide("Contrast", \.contrast, 6, 14); slide("Brightness", \.bright, 2, 14); slide("Color", \.color, 0, 18, 2); slide("Warmth", \.warm, 0, 10)
-            yes("Learn my camera's grain", \.learn); yes("Catch up when I turn", \.catchUp)
-            p.text("Grainy room? Turn the grain up first, then sharpness down. Light helps most of all.", L, y + 26, 29, .regular, p.soft, max: p.w - 120)
-            p.text("Jagged letters? Text clarity down. Soft letters? Turn it up.", L, y + 70, 29, .regular, p.soft, max: p.w - 120)
+            yes("Learn my camera's grain", \.learn); yes("Catch up when I turn", \.catchUp); yes("Blend frames to clean grain", \.steady); yes("HDR camera, try it", \.hdr) 
         case 3:
             slide("Edge fade", \.edgeFade, 0, 5)
             choose("Camera", \.lens, ["Walk around", "Seated, wider"]) { [weak self] i in self?.change(to: i == 0 ? .walk : .wide) }

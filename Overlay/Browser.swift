@@ -41,8 +41,15 @@ import Metal
         // each page inside a page says hello from a place the site itself can't see
         plain.userContentController.addUserScript(WKUserScript(source: "webkit.messageHandlers.frame.postMessage(location.href)", injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .defaultClient))
         plain.userContentController.add(self, contentWorld: .defaultClient, name: "frame")
+        // game sites only start full screen, which on an iPhone means from a Home Screen icon. This browser is already full screen, so tell them that
+        plain.userContentController.addUserScript(WKUserScript(source: Browser.fullScreen, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
         add(plain)
     }
+    private static let fullScreen = """
+    (()=>{if(!/(^|\\.)(xbox\\.com|geforcenow\\.com|luna\\.amazon\\.com)$/.test(location.hostname))return;
+    try{Object.defineProperty(Navigator.prototype,'standalone',{configurable:true,get:()=>true})}catch(_){}
+    const real=window.matchMedia.bind(window);window.matchMedia=q=>{const m=real(q),d=/display-mode:\\s*([a-z-]+)/.exec(q||'');if(d){const on=d[1]==='standalone'||d[1]==='fullscreen';try{Object.defineProperty(m,'matches',{configurable:true,get:()=>on})}catch(_){}}return m}})()
+    """
     // MARK: tabs
     @discardableResult private func add(_ c: WKWebViewConfiguration) -> WKWebView {
         if tabs.count > 4, let i = tabs.indices.first(where: { $0 != at }) { close(i) }   // five at once is plenty for a phone
@@ -67,7 +74,7 @@ import Metal
     func open(_ s: String) {
         guard let u = URL(string: s) else { return }
         home = false
-        if let i = tabs.firstIndex(where: { Browser.plainHost($0.url) == Browser.plainHost(u) }) { turn(to: i); onChange?(); return }
+        if let i = tabs.firstIndex(where: { Browser.plainHost($0.url) == Browser.plainHost(u) && (u.path.count < 2 || $0.url?.path.hasPrefix(u.path) == true) }) { turn(to: i); onChange?(); return }
         if web.url != nil { add(plain) }
         web.load(URLRequest(url: u)); onChange?()
     }

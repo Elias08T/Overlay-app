@@ -90,7 +90,18 @@ fragment float4 rgbF(VOut in [[stage_in]], texture2d<float> Y [[texture(0)]], te
     constexpr sampler s(filter::linear, address::clamp_to_edge);
     float y = Y.sample(s, in.uv).r; float2 c = C.sample(s, in.uv).rg - 0.5;
     if (full.x < 0.5) { y = (y - 0.0627) * 1.164; c *= 1.138; }
+    if (full.y > 0.5) { c *= 0.94; }
     return float4(saturate(float3(y + 1.5748 * c.y, y - 0.1873 * c.x - 0.4681 * c.y, y + 1.8556 * c.x)), 1);
+}
+// Averages the camera over time. The last result is turned to match where you look now, and kept only where it still agrees with the new picture, so nothing smears
+struct Mem0 { float4x4 turn; float4 cam; float4 mem; float4 more; };
+fragment float4 steadyF(VOut in [[stage_in]], constant Mem0& m [[buffer(0)]], texture2d<float> now [[texture(0)]], texture2d<float> old [[texture(1)]]) {
+    constexpr sampler s(filter::linear, address::clamp_to_edge); float2 px = 1.0 / float2(now.get_width(), now.get_height()); float3 c = now.sample(s, in.uv).rgb; if (m.more.y > 0.5) { return float4(c, 1); }
+    float2 d = float2((in.uv.x - m.cam.z) / m.cam.x, (in.uv.y - m.cam.w) / m.cam.y) * m.more.x; float3 v = (m.turn * float4(d.x, -d.y, -1.0, 0.0)).xyz;
+    if (v.z > -0.05) { return float4(c, 1); } float2 u = float2(m.cam.z + v.x / -v.z * m.cam.x * m.more.x, m.cam.w - v.y / -v.z * m.cam.y * m.more.x); if (any(u < 0.0) || any(u > 1.0)) { return float4(c, 1); }
+    float3 a = c, b = c * c; for (int i = 0; i < 8; i++) { int k = i < 4 ? i : i + 1; float3 q = now.sample(s, in.uv + float2(float(k % 3) - 1.0, float(k / 3) - 1.0) * px).rgb; a += q; b += q * q; }
+    a /= 9.0; float3 dev = sqrt(max(b / 9.0 - a * a, 0.0)) * 1.15 + m.more.z * 0.35 + 0.002; float3 h = old.sample(s, u, level(0.0)).rgb, k = clamp(h, a - dev, a + dev);
+    float off = length(h - k) / (length(dev) + 0.004), fast = length((u - in.uv) / px); return float4(mix(k, c, clamp(0.13 + off * 0.5 + min(0.2, fast * 0.012), 0.13, 1.0)), 1);
 }
 // adds this camera picture to the remembered room
 struct Mem { float4x4 unhead; float4 cam; float4 mem; float4 more; };
@@ -303,7 +314,7 @@ static float4 quadC(VOut in, constant Eye& e, constant Quad& q, texture2d<float>
     float2 size = q.size.xy, p = (in.uv - 0.5) * size; int kind = int(q.size.w + 0.5); float fade = q.look.x;
     if (kind == 2) {
         float mar = q.hover.x > 0.0 ? q.hover.x : 0.3, d = box(p, (size - mar) * 0.5, 0.05); float k = 1.0 - smoothstep(-0.02, 0.14, d);
-        float a = k * k * 0.07 * q.extra.x * fade; float3 g = float3(0.0);
+        float a = k * k * 0.095 * q.extra.x * fade; float3 g = float3(0.0);
         if (q.bend.z > 0.01) {   // the screen lights the air around it. Six soft colors that melt into each other, so nothing streaks
             float2 sc = size - mar; float3 k[6] = { in.g0, in.g1, in.g2, in.g3, in.g4, in.g5 }; float sum = 0.0;
             for (int i = 0; i < 6; i++) { float2 o = (p - float2((float(i % 3) - 1.0) * 0.36, (float(i / 3) - 0.5) * 0.5) * sc) / sc.x; float w1 = exp(-dot(o, o) * 7.0) + 1e-4; g += k[i] * w1; sum += w1; }
@@ -360,8 +371,8 @@ static float4 quadC(VOut in, constant Eye& e, constant Quad& q, texture2d<float>
     if (beyond > 0.0 && e.depth.w > 0.5) { float4 old = remembered(in.pos.xy + push, e, mem); g = mix(g, mix(g * 0.5, old.rgb, old.a), beyond); }
     if (e.misc.y > 0.005) { float3 ph = float3(0); for (int i = 0; i < 5; i++) { float t = float(i) * 2.399; ph += around(in.pos.xy + float2(cos(t), sin(t)) * 26.0 * q.look.w, e, photo, 4.5 * q.look.w); } g = mix(g, ph * 0.2, e.misc.y); }
     g = tone(g, e) * e.misc.w; if (e.place.y > 0.003) { g = mix(g, venue(in.pos.xy + push, e, float3(0.25), float3(0.25), sky), e.place.y); }
-    float l = dot(g, float3(0.3, 0.59, 0.11)); g = mix(float3(l), g, 1.3); float dark = min(0.96, q.tint.w + 0.26 * smoothstep(0.42, 0.85, l) * (1.0 - t0 * 0.6));
-    g = mix(g, g * q.tint.rgb * 1.15, 0.6); g = g * (1.0 - dark) + q.tint.rgb * 0.018; g += (0.5 - in.uv.y) * 0.025;
+    float l = dot(g, float3(0.3, 0.59, 0.11)); g = mix(float3(l), g, 0.82); float dark = min(0.96, q.tint.w + 0.26 * smoothstep(0.42, 0.85, l) * (1.0 - t0 * 0.6));
+    g = mix(g, g * q.tint.rgb * 1.15, 0.6); g = g * (1.0 - dark) + q.tint.rgb * 0.018; g += (0.5 - in.uv.y) * 0.06 + 0.012;
     float3 c = g;
     if (kind == 8) {   // a real opening: what you see through it depends on where you stand
         float3 w = at + rd * (0.045 / max(0.05, -rd.z)); float wd = box(float2(w.x, -w.y), size * 0.5 - 0.004, max(0.004, rad - 0.004));

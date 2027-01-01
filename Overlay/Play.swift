@@ -27,9 +27,10 @@ extension Stage {
         let w = (p.w - 120 - 44) / 3, h: CGFloat = 288
         for (i, q) in Stage.hub.enumerated() {
             let r = CGRect(x: 60 + CGFloat(i % 3) * (w + 22), y: 146 + CGFloat(i / 3) * (h + 22), width: w, height: h)
-            p.button(r, "", radius: 44) { [weak self] in self?.play(i) }
-            p.symbol(q.1, r.midX, r.minY + 96, 78, i == 0 ? p.accent : p.ink)
-            p.text(q.0, r.midX, r.minY + 182, 42, .semibold, align: 1, max: w - 40); p.text(q.2, r.midX, r.minY + 234, 29, .regular, p.soft, align: 1, max: w - 36)
+            let k: [(UInt32, UInt32)] = [(0x8f7bff, 0xe06aa8), (0x63c76a, 0x15683a), (0x9bd63c, 0x2f6b1f), (0x8a78ff, 0x3320a8), (0xff8a78, 0xb81e35), (0xffb870, 0x8a4be0)]
+            p.glowCard(r, 44, RGB(hex: k[i].0), RGB(hex: k[i].1)); p.hits.append(Hit(rect: r, repeats: false) { [weak self] in self?.play(i) })
+            p.symbol(q.1, r.minX + 74, r.minY + 78, 72, .white, weight: .regular)
+            p.text(q.0, r.minX + 34, r.maxY - 92, 44, .semibold, .white, max: w - 60); p.text(q.2, r.minX + 34, r.maxY - 44, 27, .regular, UIColor(white: 1, alpha: 0.85), max: w - 60)
         }
         p.text("Best in Starfall  \(game.best)", 60, p.h - 50, 28, .regular, p.soft)
         p.text("Cloud games stream over the internet and need strong Wi-Fi.", p.w - 60, p.h - 50, 29, .regular, p.soft, align: 2, max: p.w - 480)
