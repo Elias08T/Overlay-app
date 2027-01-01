@@ -75,8 +75,11 @@ import simd
     #if targetEnvironment(simulator)
     private func pretend() {
         place = "Home"; temp = 41; feels = 36; wind = 7; code = Int(ProcessInfo.processInfo.environment["OVERLAY_SKY"] ?? "2") ?? 2; bright = true; let n = Date()
-        hours = (0..<24).map { Hour(at: n.addingTimeInterval(Double($0) * 3600), temp: 41 + 9 * sin(Double($0) * 0.4), code: [2, 1, 0, 2, 3, 61][$0 / 4 % 6], day: $0 < 6) }
-        days = (0..<7).map { Day(at: n.addingTimeInterval(Double($0) * 86400), low: 22 + Double($0 % 3) * 3, high: 44 + Double($0 % 4) * 4, code: [2, 0, 1, 3, 71, 73, 0][$0], rain: $0 * 10) }; wet = 10; rise = n.addingTimeInterval(-18000); set = n.addingTimeInterval(18000); onChange?()
+        let hc = [2, 1, 0, 2, 3, 61]; hours = []
+        for i in 0..<24 { let t: Double = 41 + 9 * sin(Double(i) * 0.4); hours.append(Hour(at: n.addingTimeInterval(Double(i) * 3600), temp: t, code: hc[i / 4 % 6], day: i < 6)) }
+        let codes = [2, 0, 1, 3, 71, 73, 0]; days = []
+        for i in 0..<7 { let low: Double = 22 + Double(i % 3) * 3, high: Double = 44 + Double(i % 4) * 4; days.append(Day(at: n.addingTimeInterval(Double(i) * 86400), low: low, high: high, code: codes[i], rain: i * 10)) }
+        wet = 10; rise = n.addingTimeInterval(-18000); set = n.addingTimeInterval(18000); onChange?()
     }
     #endif
 }

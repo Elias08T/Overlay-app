@@ -29,7 +29,7 @@ extension Stage {
     }
     /// home, or setup the first time, opening out of the hello
     private func arrive(_ now: Double) {
-        if knows { by["setup"]!.open = false; afterSetup = []; tracing = false; dockAt = head.position; by["dock"]!.home.x = angles(head.forward).yaw }
+        if knows { by["setup"]!.open = false; afterSetup = []; tracing = false; dockAt = head.position; by["dock"]!.home.x = angles(head.forward).yaw; back = savedWindows; savedWindows = [] }
         let p = by[knows ? "home" : "setup"]!; quiet = true; if p.id == "home" { show("home", true) } else { p.open = true; place(p); p.repaint(set) }; quiet = false
         let f = angles(helloFrom.forward); p.pos = head.position + direction(f.yaw, 0.06) * 1.2; p.shownPos = p.pos; p.facing = head.position; p.pinAt = nil
         p.unfoldAt = now; p.pop = 1; p.popSpeed = 0; p.fade = 1; frontId = p.id; tick(.unfold)

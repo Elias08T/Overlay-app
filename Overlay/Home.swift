@@ -95,6 +95,9 @@ extension Stage {
         if on { p.photo(w2, 52, browser.shots[ObjectIdentifier(browser.web)] ?? Art.image("Night lake"), shade: 0.85); title("Pick up where you left off", browser.name(browser.at)); p.hits.append(Hit(rect: w2, repeats: false) { [weak self] in guard let self else { return }; self.browser.home = false; self.browser.onChange?(); self.openApp("web") }) }
         else if let s = tonight { p.photo(w2, 52, guide.back(s).flatMap { Pics.all.get($0, 1000, again) } ?? Pics.all.get(s.big, 900, again) ?? Art.image("Theater"), shade: 0.85); title(guide.new.contains(s) ? "New today" : "A favorite", s.name); p.hits.append(Hit(rect: w2, repeats: false) { [weak self] in self?.watchTab = 0; self?.watchOn = s; self?.openApp("watch") }) }
         else { p.photo(w2, 52, Art.image("Theater"), shade: 0.8); title("Shows and free films", "Find something to watch"); go(w2, "watch") }
+        if !back.isEmpty {   // everything you had open last time, where it was
+            let n = back.count; p.button(CGRect(x: w2.maxX - 356, y: w2.minY + 24, width: 332, height: 68), n == 1 ? "Bring back 1 window" : "Bring back \(n) windows", on: true, size: 26) { [weak self] in guard let self else { return }; let w = self.back; self.back = []; self.use(w); self.show("home", false); self.emptyAt = nil; self.saveWindows(); self.tick(.unfold) }
+        }
         // your music
         let w3 = CGRect(x: w2.maxX + 22, y: 146, width: p.w - M - w2.maxX - 22, height: 320)
         if let c = tunes.cover, !tunes.title.isEmpty {

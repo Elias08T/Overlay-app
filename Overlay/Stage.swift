@@ -51,7 +51,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
     var sumAt = 0, reading = false
     // the palm panel
     var handsOff = false, captions = false, orbFade: Float = 0, orbAt = V3(0, 0, -1), dockOn = true, dockLow = 0.0, dockAt = V3(0, 0, 0), shownTime = 0.0, slowFor = 0, lostFor = 0.0, savedWindows: [WindowState] = [], triedPalm = false, spread: [(String, V3, Float)] = [], heardNow = "", heardAt = 0.0
-    var helloAt: Double?, helloFrom = M4(at: V3(0, 0, 0)), ink: MTLTexture?, webMore = false, tracing = false
+    var helloAt: Double?, helloFrom = M4(at: V3(0, 0, 0)), ink: MTLTexture?, webMore = false, back: [WindowState] = [], tracing = false
     var setupStep = 0, practice = 0, greeted = false, afterSetup: [String] = []
     var going: Int?, planetAt = 0, say = ("", "", ""), bannerEnds: Double?, boxSince: Double?, boxDone = false, boxSize = V2(0, 0), boxFrom = V3(0, 0, 0), warned = false, dockMoves = false
     // games, video and words
@@ -250,7 +250,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
             p.pos = head.position + direction(f + s.yaw, s.pitch) * s.x; p.shownPos = p.pos; p.facing = head.position; p.pinAt = nil; p.repaint(set)
         }
     }
-    func saveWindows() { if ready, by["setup"]?.open != true, let d = try? JSONEncoder().encode(states()) { UserDefaults.standard.set(d, forKey: "windows") } }
+    func saveWindows() { let now = states(); if ready, by["setup"]?.open != true, let d = try? JSONEncoder().encode(now.isEmpty ? back : now) { UserDefaults.standard.set(d, forKey: "windows") } }
     private var pendingWindows: [WindowState]?
     private func restoreWindows() {
         if let d = UserDefaults.standard.data(forKey: "windows"), let w = try? JSONDecoder().decode([WindowState].self, from: d), !w.isEmpty { pendingWindows = w }
@@ -743,7 +743,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
         if h === pad { h.aim = direction(h.yaw, h.pitch); h.closing = 0 } else { steer(h, now, dt) }
         var s = look(h.aim), hit = s.flatMap { $0.part == .body ? $0.panel.button(at: $0.u) : nil }
         // a button stays lit until the dot is clearly off it, so it never flickers between two
-        if let q = s, q.part == .body, q.panel.id == h.litPanel, let r = h.litRect, hit?.rect != r, let c = q.panel.canvas, let b = q.panel.hits.first(where: { $0.rect == r }) {
+        if let q = s, q.part == .body, q.panel.id == h.litPanel, let r = h.litRect, hit?.rect != r, hit.map({ !r.contains($0.rect) }) ?? true, let c = q.panel.canvas, let b = q.panel.hits.first(where: { $0.rect == r }) {
             let x = CGFloat(q.u.x) * CGFloat(c.width), y = CGFloat(q.u.y) * CGFloat(c.height), e = -min(26, min(r.width, r.height) * 0.16)
             if r.insetBy(dx: e, dy: e).contains(CGPoint(x: x, y: y)) { hit = b }
         }

@@ -32,7 +32,7 @@ jobs:
         timeout-minutes: 14
         run: |
           set +e; t() { n=$1; shift; perl -e 'alarm shift; exec @ARGV' $n "$@"; }
-          A=out/Build/Products/Debug-iphonesimulator/Overlay.app; [ -d "$A" ] || exit 1
+          A=out/Build/Products/Debug-iphonesimulator/Overlay.app; [ -f "$A/Overlay" ] || exit 1
           D=$(xcrun simctl list devices available | grep -E "iPhone 1[67] Pro \(" | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/'); t 60 xcrun simctl boot $D; t 180 xcrun simctl bootstatus $D -b >/dev/null
           sleep 15; date; for k in 1 2 3 4 5; do t 120 xcrun simctl install $D $A && xcrun simctl get_app_container $D app.overlay.desk >/dev/null 2>&1 && break; echo again; sleep 15; done; t 20 xcrun simctl privacy $D grant camera app.overlay.desk; sleep 12; date
           export SIMCTL_CHILD_OVERLAY_ROOM=/tmp/room/$(cat room.txt).jpg
