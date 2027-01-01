@@ -47,6 +47,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
     var arc: Canvas!, wallArt: Canvas!, orb: Canvas!
     // lens switching
     var dim: Float = 0, lensBlack = 0.0
+    var shade: UIView?
     let sheet = UIStackView(), info = UILabel()
     private var clockTick = 0
 
@@ -108,6 +109,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
         info.text = "The dot sits at your fingertips. Reach toward what you want and pinch.\nLook around slowly first so it can learn your walls. Start sitting down. Walk only in a clear room, away from stairs. Double tap the screen to come back here."
         let row = UIStackView(arrangedSubviews: [pillButton("Put it in the viewer", true, #selector(enter)), pillButton("Add photos or a video", false, #selector(addPhotos)), pillButton("Add a 3D file", false, #selector(addSolid))]); row.spacing = 10
         sheet.addArrangedSubview(name); sheet.addArrangedSubview(info); sheet.addArrangedSubview(row)
+        let shade = UIView(frame: view.bounds); shade.autoresizingMask = [.flexibleWidth, .flexibleHeight]; shade.backgroundColor = UIColor(white: 0, alpha: 0.5); shade.isUserInteractionEnabled = false; view.addSubview(shade); self.shade = shade
         view.addSubview(sheet)
         NSLayoutConstraint.activate([sheet.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 24), sheet.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -18), sheet.widthAnchor.constraint(lessThanOrEqualToConstant: 720)])
     }
@@ -507,6 +509,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
         if by["web"]!.open { browser.copy(now: now) }; if by["claude"]!.open { claude.copy(now: now) }
         pullVideo()
         clockTick += 1; if clockTick % 60 == 0 { eachSecond(now) }
+        if shade?.isHidden != sheet.isHidden { shade?.isHidden = sheet.isHidden }
         let q = collect(now)
         gfx.draw(view, shot: s, eye: head.position, quads: q, s: set, split: split, flipped: camera.flipped, keep: [playerTex as Any, s.pixels])
     }
@@ -850,7 +853,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
         trace(&out, now); hello(&out, now); palms(&out, now); box(&out, now)
         let pc = Palette.at(set.pointerColor)
         for h in hands + [pad] where h.visible {
-            var u = QuadU(); let z = 0.036 * h.at * (0.5 + set.pointerSize * 0.13); u.size = V4(z, z, 0, 3); u.extra.z = Float(set.pointerStyle); u.color = V4(pc.r, pc.g, pc.b, h.press); u.look.x = h.show
+            var u = QuadU(); h.small += ((h.litRect != nil ? 0.62 : 1) - h.small) * 0.25; let z = 0.036 * h.at * (0.5 + set.pointerSize * 0.13) * h.small; u.size = V4(z, z, 0, 3); u.extra.z = Float(set.pointerStyle); u.color = V4(pc.r, pc.g, pc.b, h.press); u.look.x = h.show
             out.append(Quad(u: u, model: M4(at: head.position + h.aim * h.at, facing: head.position), tex: nil))
         }
         return out
@@ -865,7 +868,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
         func small(_ x: Float, _ art: Canvas, _ hot: Bool) { var c = base(p); let z: Float = hot ? 0.033 : 0.028; c.size = V4(z, z, z / 2, 0); c.look = V4(p.fade * (hot ? 1 : p.closeGlow), hot ? 4 : 1, 1, 1); c.hoverFix.y = 0; out.append(Quad(u: c, model: part(x, y, 0.004), tex: art.texture)) }
         if p.id != "setup" { small(-0.1, arc, p.closeHot) }
         if canWall(p) { small(0.1, wallArt, p.wallHot || p.wall != nil) }
-        if p.cornerGlow > 0.02, p.id != "center", p.id != "setup" { var a = base(p); a.size = V4(0.05, 0.05, 0, 6); a.look.x = p.fade * p.cornerGlow; out.append(Quad(u: a, model: part(p.w * grow / 2 - 0.016, -p.h * grow / 2 + 0.016, 0.006), tex: nil)) }
+        if p.cornerGlow > 0.02, p.id != "keys" || p.cornerHot, p.id != "center", p.id != "setup" { var a = base(p); a.size = V4(0.05, 0.05, 0, 6); a.look.x = p.fade * p.cornerGlow; out.append(Quad(u: a, model: part(p.w * grow / 2 - 0.016, -p.h * grow / 2 + 0.016, 0.006), tex: nil)) }
     }
     private func media(_ p: Panel) -> MTLTexture? {
         switch p.id {

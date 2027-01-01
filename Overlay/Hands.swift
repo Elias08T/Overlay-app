@@ -84,7 +84,7 @@ final class Hand {
     var tips = [V3](repeating: V3(0, 0, -1), count: 4), joints: [V3] = [], nib = V3(0, 0, -1), nibSpeed = V3(0, 0, 0)
     // the dot
     var yaw: Float = 0, pitch: Float = 0, lastYaw: Float = 0, lastPitch: Float = 0, aimedAt = -10.0, pace: Float = 0, sticky = false
-    var visible = false, at: Float = 1.1, press: Float = 0, show: Float = 0
+    var visible = false, at: Float = 1.1, press: Float = 0, show: Float = 0, small: Float = 1
     /// what was lit in the last moments, so a pinch presses what you were aiming at before your fingers moved
     var trail: [(Double, Stage.Spot?, Hit?)] = [], litPanel = "", litRect: CGRect?
     // holding still to press

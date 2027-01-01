@@ -123,7 +123,7 @@ extension Stage {
         for (i, a) in items.enumerated() {
             let x = (CGFloat(i) + 0.5) * s, on = by[a.0]?.open == true
             p.symbol(a.2, x, p.h * 0.37, 50, on ? p.accent : p.ink)
-            p.text(a.1, x, p.h * 0.76, 24 * CGFloat(0.8 + set.textSize / 60), .regular, p.soft, align: 1, max: s - 6)
+            p.text(a.1, x, p.h * 0.76, 28 * CGFloat(0.8 + set.textSize / 60), .regular, p.soft, align: 1, max: s - 6)
             if on { p.dot(x, p.h - 13, 4.5, p.accent) }
             p.hits.append(Hit(rect: CGRect(x: CGFloat(i) * s, y: 0, width: s, height: p.h), repeats: false) { [weak self] in self?.show(a.0) })
         }

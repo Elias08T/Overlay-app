@@ -15,7 +15,7 @@ struct WindowState: Codable {
 
 struct Settings: Codable {
     // look
-    var textSize: Float = 12, windowSize: Float = 12, glassDark: Float = 3, glassBlur: Float = 7, round: Float = 7, rim: Float = 6, bend: Float = 6, shadow: Float = 5
+    var textSize: Float = 12, windowSize: Float = 14, glassDark: Float = 3, glassBlur: Float = 7, round: Float = 7, rim: Float = 6, bend: Float = 6, shadow: Float = 5
     // colors, each on its own
     var glassColor = 0, buttonColor = 0, pointerColor = 0, textColor = 0, accentColor = 6
     // shapes
@@ -42,7 +42,7 @@ struct Settings: Codable {
         for (k, v) in old where all[k] != nil { all[k] = v }
         guard let m = try? JSONSerialization.data(withJSONObject: all), var s = try? JSONDecoder().decode(Settings.self, from: m) else { return plain }
         if old["made"] == nil {   // from the first version: your look stays, the parts that didn't work are set fresh
-            s.aim = plain.aim; s.easyPinch = plain.easyPinch; s.fill = false; s.solid = false; s.roomSize = max(s.roomSize, plain.roomSize); s.edgeFade = min(s.edgeFade, plain.edgeFade); s.glassBlur = max(s.glassBlur, plain.glassBlur); s.holdStill = false; s.lens = 0; s.made = 2
+            s.aim = plain.aim; s.easyPinch = plain.easyPinch; s.fill = false; s.solid = false; s.roomSize = max(s.roomSize, plain.roomSize); s.windowSize = max(s.windowSize, plain.windowSize); s.edgeFade = min(s.edgeFade, plain.edgeFade); s.glassBlur = max(s.glassBlur, plain.glassBlur); s.holdStill = false; s.lens = 0; s.made = 2
         }
         if s.lens > 1 { s.lens = 0 }
         return s

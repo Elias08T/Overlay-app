@@ -32,6 +32,7 @@ extension Stage {
         case "setup6": setupStep = 6; by["setup"]!.open = true; place(by["setup"]!); by["setup"]!.repaint(set)
         case "keys": show("notes", true); show("keys", true)
         case "hello": greeted = false; greet()
+        case "guide": show("guide", true)
         case "portal": show("portal", true)
         case "board": strokes = [Stroke(color: 0, width: 12, points: (0...40).map { V2(0.2 + Float($0) * 0.012, 0.45 + 0.1 * sinf(Float($0) * 0.35)) })]; show("board", true)
         case "wall": show("clock", true); toWall(by["clock"]!); show("notes", true)

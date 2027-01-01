@@ -63,6 +63,8 @@ extension Stage {
     private func finish() {
         UserDefaults.standard.set(true, forKey: "setupDone"); set.save(); tracing = false
         by["setup"]!.open = false; afterSetup = []; use(savedWindows); savedWindows = []; dockAt = head.position; by["dock"]!.home.x = angles(head.forward).yaw; saveWindows(); tick(.close)
+        // once after this version arrives, show what the hands do now
+        if !UserDefaults.standard.bool(forKey: "seenHands2") { if setupStep < 0 { show("guide", true) }; UserDefaults.standard.set(true, forKey: "seenHands2") }
     }
 
     func drawSetup(_ p: Pen) {
