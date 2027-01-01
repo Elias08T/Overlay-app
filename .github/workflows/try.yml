@@ -29,16 +29,21 @@ jobs:
           P
           ls -la /tmp/room
       - name: run
+        timeout-minutes: 14
         run: |
+          set +e; t() { n=$1; shift; perl -e 'alarm shift; exec @ARGV' $n "$@"; }
           A=out/Build/Products/Debug-iphonesimulator/Overlay.app; [ -d "$A" ] || exit 1
-          D=$(xcrun simctl list devices available | grep -E "iPhone 1[67] Pro \(" | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/'); echo "device $D"; xcrun simctl boot $D; xcrun simctl bootstatus $D -b >/dev/null
-          xcrun simctl install $D $A; sleep 15; xcrun simctl launch $D app.overlay.desk || true; sleep 8; xcrun simctl terminate $D app.overlay.desk || true; xcrun simctl privacy $D grant camera app.overlay.desk || true
-          R=$(cat room.txt 2>/dev/null || echo 00)
+          D=$(xcrun simctl list devices available | grep -E "iPhone 1[67] Pro \(" | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/'); t 60 xcrun simctl boot $D; t 180 xcrun simctl bootstatus $D -b >/dev/null
+          date; t 60 xcrun simctl install $D $A; t 20 xcrun simctl privacy $D grant camera app.overlay.desk; sleep 12; date
+          export SIMCTL_CHILD_OVERLAY_ROOM=/tmp/room/$(cat room.txt).jpg
+          snap() { t 20 xcrun simctl io $D screenshot /tmp/o/$1.png >/dev/null 2>&1; }
+          SIMCTL_CHILD_OVERLAY_SCENE=windows t 60 xcrun simctl launch $D app.overlay.desk; sleep 10
           for s in $(cat scenes.txt); do
-            SIMCTL_CHILD_OVERLAY_ROOM=/tmp/room/$R.jpg SIMCTL_CHILD_OVERLAY_SCENE=$s xcrun simctl launch --terminate-running-process --console-pty $D app.overlay.desk > /tmp/o/$s.txt 2>&1 &
-            sleep 8; [ $s = hello ] && for n in 1 2 3; do xcrun simctl io $D screenshot /tmp/o/hello$n.png >/dev/null 2>&1; sleep 2; done; sleep 4; xcrun simctl io $D screenshot /tmp/o/$s.png >/dev/null 2>&1; xcrun simctl spawn $D launchctl list 2>/dev/null | grep overlay >> /tmp/o/$s.txt || echo GONE >> /tmp/o/$s.txt; xcrun simctl terminate $D app.overlay.desk; sleep 1
-          done
-          ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i overlay | head; for f in $(ls -t ~/Library/Logs/DiagnosticReports/Overlay* 2>/dev/null | head -1); do head -c 20000 "$f" > /tmp/o/crash.txt; done
+            SIMCTL_CHILD_OVERLAY_SCENE=$s t 40 xcrun simctl launch --terminate-running-process --stdout=/tmp/o/$s.txt --stderr=/tmp/o/$s.err $D app.overlay.desk
+            if [ $s = hello ]; then for n in 1 2 3; do sleep 2.6; snap hello$n; done; fi
+            sleep 8; snap $s; pgrep -f Overlay.app/Overlay >/dev/null || echo "GONE $s" >> /tmp/o/gone.log
+          done; date
+          ls -t ~/Library/Logs/DiagnosticReports | head; for f in $(ls -t ~/Library/Logs/DiagnosticReports/Overlay* 2>/dev/null | head -2); do head -c 30000 "$f" >> /tmp/o/crash.log; done; exit 0
       - if: always()
         run: |
           cd /tmp/o; for f in /tmp/room/*.jpg; do sips -Z 500 $f --out room_$(basename $f) >/dev/null || true; done; git init -q -b looks && git add . && git -c user.name=b -c user.email=b@users.noreply.github.com commit -qm looks && git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" looks
