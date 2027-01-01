@@ -76,6 +76,13 @@ final class Pen {
     /// a small sheet of glass lying on the window, to group things
     func card(_ r: CGRect, _ k: CGFloat) { let p = rounded(r.insetBy(dx: 1, dy: 1), k), col = Palette.at(s.buttonColor); col.ui(0.08).setFill(); p.fill(); edge(p, r, col, 0.34) }
 
+    /// a round app icon, lit from above
+    func orb(_ r: CGRect, _ a: RGB, _ b: RGB) {
+        let p = UIBezierPath(ovalIn: r.insetBy(dx: 1, dy: 1))
+        b.ui(1).setFill(); p.fill()
+        if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [a.ui().cgColor, b.ui().cgColor] as CFArray, locations: [0, 1]) { c.saveGState(); p.addClip(); c.drawLinearGradient(g, start: CGPoint(x: r.midX, y: r.minY), end: CGPoint(x: r.midX, y: r.maxY), options: []); c.restoreGState() }
+        UIColor(white: 1, alpha: 0.32).setStroke(); p.lineWidth = 2; p.stroke()
+    }
     /// A button in your color, shape and fill.
     func button(_ r: CGRect, _ t: String, on: Bool = false, size: CGFloat = 36, symbol: String? = nil, repeats: Bool = false, radius: CGFloat? = nil, _ action: @escaping () -> Void) {
         let col = Palette.at(s.buttonColor)

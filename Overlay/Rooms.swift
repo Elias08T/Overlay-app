@@ -120,7 +120,7 @@ extension Stage {
         let fit = Panel("fit", "Settings", 0.6, 0.61, px: 1200); fit.home = V2(0, 0.05); fit.fixedShape = true; add(fit) { [weak self] p in self?.drawSettings(p) }
         let guide = Panel("guide", "Your hands", 0.54, 0.44, px: 1080); guide.home = V2(0, 0.08); guide.fixedShape = true; add(guide) { [weak self] p in self?.drawGuide(p) }
         let dock = Panel("dock", "Dock", 1.0, 0.1, px: 1800); dock.isDock = true; dock.corner = 0.05; dock.fixedShape = true; add(dock) { [weak self] p in self?.drawDock(p) }
-        dock.repaint(set)
+        dock.repaint(set); buildHome()
         for (c, p) in [("webbar", "web"), ("claudebar", "claude"), ("modelbar", "model"), ("filmbar", "film"), ("boardbar", "board")] { by[c]!.parent = by[p] }
     }
 
@@ -235,7 +235,7 @@ extension Stage {
     }
     private func drawGuide(_ p: Pen) {
         p.text("Your hands", 60, 88, 52, .light)
-        for (i, l) in [("Reach toward something", "the dot sits at your fingertips"), ("Pinch", "press what's lit up"), ("Pinch and drag a page", "scroll it"), ("Hold the bar", "move that window"), ("Pull a corner", "make it bigger or smaller"), ("The square button", "lay it flat on the wall"), ("Look at your palm, pinch", "open your controls"), ("Same again", "close them")].enumerated() { let y = 160 + CGFloat(i) * 68; p.text(l.0, 60, y, 36, .medium); p.text(l.1, p.w - 60, y, 32, .regular, p.soft, align: 2) }
+        for (i, l) in [("Reach toward something", "the dot sits at your fingertips"), ("Pinch", "press what's lit up"), ("Pinch and drag a page", "scroll it"), ("Hold the bar", "move that window"), ("Pull a corner", "make it bigger or smaller"), ("The square button", "lay it flat on the wall"), ("Look at your palm, pinch", "open your controls"), ("On the keyboard", "tap with one finger")].enumerated() { let y = 160 + CGFloat(i) * 68; p.text(l.0, 60, y, 36, .medium); p.text(l.1, p.w - 60, y, 32, .regular, p.soft, align: 2) }
         p.button(CGRect(x: p.w / 2 - 150, y: p.h - 138, width: 300, height: 90), "Got it", on: true) { [weak self] in UserDefaults.standard.set(true, forKey: "seenGuide"); self?.show("guide", false) }
     }
 
@@ -302,7 +302,7 @@ extension Stage {
             p.text("Seated shows more at once, but windows turn with you instead of staying put.", L, y + 64, 28, .regular, p.soft)
             p.text("\(camera.note). Drawing \(Int(fps)) fps, hands \(Int(handLag * 1000)) ms, grain \(String(format: "%.1f", camera.grain * 100))\(easeBy > 0 ? ", easing off while it's hot" : "")", L, y + 124, 28, .regular, p.soft)
         case 4:
-            slide("Eye spacing", \.eyeGap, 0, 8); slide("World size", \.roomSize, 7, 14, 0.5); slide("Curved screens", \.curve, 0, 10); slide("Screen glow", \.glow, 0, 10); slide("Dock height", \.dockHeight, 0, 10); choose("Dock", \.dock, ["Always", "Look down", "Off"]); choose("Watch in", \.place, Stage.watch)
+            slide("Eye spacing", \.eyeGap, 0, 8); slide("World size", \.roomSize, 7, 14, 0.5); slide("Curved screens", \.curve, 0, 10); slide("Screen glow", \.glow, 0, 10); slide("Bottom bar height", \.dockHeight, 0, 10); yes("Side bar", \.rail); choose("Bottom bar", \.dock, ["Always", "Look down", "Off"]); choose("Watch in", \.place, Stage.watch)
             p.text("Seeing double? Change eye spacing one step at a time.", L, y + 24, 30, .regular, p.soft)
             p.text("World size changes how big everything looks. 10 is true to life.", L, y + 68, 30, .regular, p.soft)
             p.button(CGRect(x: 60, y: y + 120, width: 620, height: 84), "Match your viewer's lenses", on: true, size: 32) { [weak self] in self?.show("fit", false); self?.show("lens", true) }

@@ -21,7 +21,7 @@ extension Stage {
             for (i, q) in all.enumerated() { round(CGRect(x: r.minX + pad + CGFloat(i % 2) * (d + pad), y: r.minY + pad + CGFloat(i / 2) * (d + pad), width: d, height: d), q.0, q.1, q.2, go(q.3)) }
         }
         four(0, [("keyboard", "Keyboard", by["keys"]?.open == true, "keys"), ("pencil.and.scribble", "Write", by["board"]?.open == true, "board"), ("mic", "Voice", voice.on && !captions, "talk"), ("captions.bubble", "Captions", captions, "captions")])
-        four(2, [("scope", "Recenter", false, "center"), ("rectangle.3.group", "See all windows", !spread.isEmpty, "all"), ("eye.slash", "Hide all windows", false, "hide"), ("plus.magnifyingglass", "Zoom", by["zoom"]?.open == true, "zoom")])
+        four(2, [("scope", "Recenter", false, "center"), ("rectangle.3.group", "See all windows", !spread.isEmpty, "all"), ("eye.slash", "Hide all windows", false, "hide"), ("square.grid.2x2", "Home", by["home"]?.open == true, "home")])
         // the four that never leave: brightness, sound, text, windows. Drag like on your phone, or tap the top half for more and the bottom half for less.
         func tall(_ c: Int, _ icon: String, _ name: String, _ k: WritableKeyPath<Settings, Float>, _ lo: Float, _ hi: Float) {
             let r = cell(c, 2, 1, 2), v = CGFloat((set[keyPath: k] - lo) / (hi - lo)), shape = p.rounded(r, u * 0.36)
@@ -62,13 +62,13 @@ extension Stage {
     /// The emptiest nice spot near where you're looking: beside your windows, not on top of them, and inside your view.
     func quietSpot(_ p: Panel, _ dist: Float) -> V3 {
         let f = angles(head.forward), w = p.w * sizeOf(p) / max(0.01, p.pop) / dist / 2, h = p.h * sizeOf(p) / max(0.01, p.pop) / dist / 2
-        let o: [(Float, Float, Float, Float)] = panels.filter { $0 !== p && ($0.open || $0.isDock && dockOn) && !["banner", "caption"].contains($0.id) }.map { q in
-            let r = q.pos - head.position, d = max(0.3, simd_length(r)), a = angles(r / d), k = sizeOf(q) / max(0.01, q.pop); return (a.yaw, a.pitch, q.w * k / d / 2, q.h * k / d / 2 + (q.barred ? 0.04 : 0))
+        let o: [(Float, Float, Float, Float, Float)] = panels.filter { $0 !== p && ($0.open || $0.isDock && dockOn) && !["banner", "caption"].contains($0.id) }.map { q in
+            let r = q.pos - head.position, d = max(0.3, simd_length(r)), a = angles(r / d), k = sizeOf(q) / max(0.01, q.pop); return (a.yaw, a.pitch, q.w * k / d / 2, q.h * k / d / 2 + (q.barred ? 0.04 : 0), q.isDock ? 1.5 : 7)
         }
         var best = direction(f.yaw, clamp(f.pitch, -0.3, 0.3)), least: Float = 1e9
         for i in -9...9 { for j in -4...4 {
-            let x = Float(i) * 0.075, y = clamp(f.pitch, -0.35, 0.35) + Float(j) * 0.08, yaw = f.yaw + x; var cost = abs(x) * 0.5 + abs(y - f.pitch) * 0.7 + max(0, abs(x) + w - 0.5) * 22 + max(0, abs(y - f.pitch) + h - 0.5) * 22
-            for q in o { let ox = min(w, q.2) * 2, a = max(0, min(ox, w + q.2 + 0.02 - abs(wrap(yaw - q.0)))), b = max(0, min(min(h, q.3) * 2, h + q.3 + 0.02 - abs(y - q.1))); cost += a * b / (4 * w * h) * 7 }
+            let x = Float(i) * 0.075, y = clamp(f.pitch, -0.35, 0.35) + Float(j) * 0.08, yaw = f.yaw + x; var cost = abs(x) * 0.5 + abs(y - f.pitch) * 0.7 + max(0, abs(x) + w - 0.56) * 22 + max(0, abs(y - f.pitch) + h - 0.53) * 22
+            for q in o { let ox = min(w, q.2) * 2, a = max(0, min(ox, w + q.2 + 0.02 - abs(wrap(yaw - q.0)))), b = max(0, min(min(h, q.3) * 2, h + q.3 + 0.02 - abs(y - q.1))); cost += a * b / (4 * w * h) * q.4 }
             if cost < least - 1e-4 { least = cost; best = direction(yaw, y) }
         } }
         return head.position + best * dist
@@ -79,7 +79,7 @@ extension Stage {
         if by["setup"]?.open == true { if setupStep == 6 { triedPalm = true; tick(.open); redraw("setup") }; return }
         let f = angles(head.forward), a = angles(simd_normalize(p.pos - head.position)), near = simd_length(p.pos - head.position) < 1.6 && abs(wrap(a.yaw - f.yaw)) < 0.95 && abs(a.pitch - f.pitch) < 0.7
         if p.open, near { p.open = false; tick(.close); return }   // open but behind you: bring it here instead
-        centerSize(p); centerName = ""; p.pos = quietSpot(p, 0.85); p.shownPos = p.pos; p.facing = head.position; p.pinAt = nil
+        centerSize(p); centerName = ""; p.pos = quietSpot(p, 0.96); p.shownPos = p.pos; p.facing = head.position; p.pinAt = nil
         p.open = true; p.repaint(set); tick(.open)
     }
     /// every open window side by side, and back where they were when you press it again

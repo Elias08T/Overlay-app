@@ -399,7 +399,7 @@ static float4 quadC(VOut in, constant Eye& e, constant Quad& q, texture2d<float>
         }
         float4 t = clear1(ui, in.uv, e.see.z, e.see.w > 0.5); c = c * (1.0 - t.a) + t.rgb;
     }
-    float2 up = nn, ld = normalize(float2(-0.5, -1.0)); float rim = smoothstep(-0.0016, -0.0004, d); float sp = pow(max(dot(up, ld), 0.0), 2.0) + 0.55 * pow(max(dot(up, -ld), 0.0), 3.0);
+    float2 up = nn, ld = normalize(float2(-0.5, -1.0)); float rim = smoothstep(-0.0016, -0.0004, d + aa * 1.6); float sp = pow(max(dot(up, ld), 0.0), 2.0) + 0.55 * pow(max(dot(up, -ld), 0.0), 3.0);
     float glow = smoothstep(-0.011, 0.0, d) * (1.0 - rim);
     c += (rim * (0.2 + 0.68 * sp) * 0.8 + glow * (0.012 + 0.15 * sp)) * (kind == 8 ? 0.9 : q.extra.x) + q.look.y * 0.06;
     return float4(c * a * fade, a * fade);

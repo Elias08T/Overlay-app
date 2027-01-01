@@ -18,6 +18,8 @@ final class Panel {
     var spin: Float = 0
     /// bars that belong to a window ride along with it. lift is the gap between them
     weak var parent: Panel?
+    /// sits beside its window instead of above it
+    var side = false
     var lift: Float = 0.024
     /// where it was last fixed to the room
     var pinAt: V3?

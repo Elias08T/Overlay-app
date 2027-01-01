@@ -28,6 +28,7 @@ extension Stage {
         case "controls": show("notes", true); toggleCenter()
         case "controls2": gfxFilm(); show("film", true); player.pause(); toggleCenter()
         case "web": browser.open("https://en.wikipedia.org/wiki/Saturn"); show("web", true)
+        case "home": show("home", true)
         case "webstart": show("web", true)
         case "lake": set.place = 1; gfxFilm(); show("film", true); cinema()
         case "stars": set.place = 2; gfxFilm(); show("film", true); cinema()
