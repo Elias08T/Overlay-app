@@ -19,7 +19,7 @@ extension Stage {
         let y = once(1, g.buttonB), k = once(2, g.buttonX), c = once(3, g.buttonY)
         if y, pad.over != "", by[pad.over]?.isDock == false { show(pad.over, false) }
         if k { show("keys") }
-        if c, let p = by["center"] { if p.open { p.open = false } else { p.home = V2(0, 0); p.dist = 0.9; p.open = true; place(p); p.repaint(set); centerSeen = now + 4; tick(.open) } }
+        if c { toggleCenter() }
         func ease(_ v: Float) -> Float { abs(v) < 0.1 ? 0 : v * abs(v) }
         let x = ease(g.leftThumbstick.xAxis.value) + ease(g.rightThumbstick.xAxis.value) * 0.4, up = ease(g.leftThumbstick.yAxis.value) + ease(g.rightThumbstick.yAxis.value) * 0.4
         pad.want = g.buttonA.isPressed

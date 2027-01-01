@@ -14,8 +14,14 @@ final class Panel {
     var zoom: Float = 1, pan = V2(0.5, 0.5)
     /// the button that was just pressed, and how brightly it still glows
     var hitRect = CGRect.zero, flash: Float = 0
-    var hover: CGRect?, hoverGlow: Float = 0, hoverRect = CGRect.zero, hot = false, barHot = false, cornerHot = false, cornerGlow: Float = 0, closeGlow: Float = 0
+    var hover: CGRect?, hoverGlow: Float = 0, hoverRect = CGRect.zero, hot = false, barHot = false, cornerHot = false, closeHot = false, wallHot = false, cornerGlow: Float = 0, closeGlow: Float = 0
     var spin: Float = 0
+    /// bars that belong to a window ride along with it. lift is the gap between them
+    weak var parent: Panel?
+    var lift: Float = 0.024
+    /// where it was last fixed to the room
+    var pinAt: V3?
+    var fling = V2(0, 0)
     /// a small spring when it opens
     var pop: Float = 0.86, popSpeed: Float = 0
     var paint: ((Pen) -> Void)?
@@ -32,6 +38,9 @@ final class Panel {
     /// the wall it is stuck to, where on that wall, and its size before
     var wall: UUID?, onWall = V3(0, 0, 0), up = V3(0, 1, 0), freeScale: Float = 1, freeDist: Float = 1.25
     var model: M4 { M4(at: shownPos, facing: facing, up: up) }
+    func up0(_ m: M4) -> V3 { V3(m.columns.1.x, m.columns.1.y, m.columns.1.z) }
+    /// has a bar to hold it by
+    var barred: Bool { !isDock && parent == nil && id != "caption" && id != "banner" }
     var pxPerMetre: Float { px / w0 }
 
     func repaint(_ s: Settings) {

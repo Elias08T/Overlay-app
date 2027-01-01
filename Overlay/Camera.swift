@@ -54,13 +54,20 @@ final class Camera: NSObject, ARSessionDelegate, AVCaptureVideoDataOutputSampleB
     func shot() -> Shot? { lock.lock(); defer { lock.unlock() }; return latest }
 
     func start(_ l: Lens) {
-        lensNow = l
+        lensNow = l; settled = l == .wide; unpinAll()
+        #if targetEnvironment(simulator)
+        return   // there is no camera to start. Demo.swift plays a picture instead
+        #else
         queue.async { [self] in
             needBase = true
             if l == .walk { wide.stopRunning(); runWalk() } else { ar.pause(); runWide() }
         }
         startMotion()
+        #endif
     }
+    #if targetEnvironment(simulator)
+    func feed(_ s: Shot, _ w: [Wall]) { lock.lock(); latest = s; found = Dictionary(uniqueKeysWithValues: w.map { ($0.id, $0) }); lock.unlock(); settled = true }
+    #endif
     func stop() { ar.pause(); queue.async { [self] in wide.stopRunning() } }
 
     // MARK: walk
@@ -80,15 +87,30 @@ final class Camera: NSObject, ARSessionDelegate, AVCaptureVideoDataOutputSampleB
         guard lensNow == .walk else { return }
         if let l = frame.lightEstimate { light += (Float(l.ambientIntensity) - light) * 0.05 }
         switch frame.camera.trackingState {
-        case .normal: lost = nil
+        case .normal: lost = nil; settled = true
         case .limited(.insufficientFeatures), .notAvailable: if lost == nil { lost = frame.timestamp }
         default: break
         }
         // before it knows where you are, keep showing the room rather than a frozen picture
-        var settled = true; if case .notAvailable = frame.camera.trackingState { settled = false }
+        var known = true; if case .notAvailable = frame.camera.trackingState { known = false }
         let k = frame.camera.intrinsics, r = frame.camera.imageResolution, w = Float(r.width), h = Float(r.height)
-        push(frame.capturedImage, V4(k.columns.0.x / w, k.columns.1.y / h, k.columns.2.x / w, k.columns.2.y / h), w / h, frame.camera.transform, frame.timestamp, false, frame.smoothedSceneDepth?.depthMap, settled)
+        push(frame.capturedImage, V4(k.columns.0.x / w, k.columns.1.y / h, k.columns.2.x / w, k.columns.2.y / h), w / h, frame.camera.transform, frame.timestamp, false, frame.smoothedSceneDepth?.depthMap, known)
     }
+    // MARK: pins
+    /// A pin is a spot in the real room. When the phone corrects itself, the pin moves with the room, and so does the window on it.
+    private var pins: [String: ARAnchor] = [:], pinAt: [String: V3] = [:]
+    func pin(_ id: String, _ at: V3?) {
+        lock.lock(); let old = pins.removeValue(forKey: id), b = base; pinAt[id] = nil; lock.unlock()
+        if let old { ar.remove(anchor: old) }
+        guard let at, lensNow == .walk, settled else { return }
+        let raw = b.inverse.move(at), a = ARAnchor(name: "pin." + id, transform: M4(at: raw))
+        lock.lock(); pins[id] = a; pinAt[id] = raw; lock.unlock(); ar.add(anchor: a)
+    }
+    func pinned(_ id: String) -> V3? { lock.lock(); defer { lock.unlock() }; return pinAt[id].map { base.move($0) } }
+    func unpinAll() { lock.lock(); let o = Array(pins.values); pins = [:]; pinAt = [:]; lock.unlock(); o.forEach { ar.remove(anchor: $0) } }
+    /// true once the phone knows where it is, so nothing gets placed too early
+    private(set) var settled = false
+
     /// about 1000 in a normal room, under 100 in the dark
     private(set) var light: Float = 1000
     /// since when it can't tell where you are
@@ -100,6 +122,7 @@ final class Camera: NSObject, ARSessionDelegate, AVCaptureVideoDataOutputSampleB
     func walls() -> [Wall] { lock.lock(); defer { lock.unlock() }; return Array(found.values).map { var w = $0; w.place = base * w.place; return w } }
     private func learn(_ a: [ARAnchor]) {
         lock.lock(); defer { lock.unlock() }
+        for q in a { if let n = q.name, n.hasPrefix("pin.") { let id = String(n.dropFirst(4)); if pins[id]?.identifier == q.identifier { pinAt[id] = q.transform.position } } }
         for case let p as ARPlaneAnchor in a {
             if case .floor = p.classification { floorRaw = p.transform.position.y }
             var up = false; if case .ceiling = p.classification { up = true }

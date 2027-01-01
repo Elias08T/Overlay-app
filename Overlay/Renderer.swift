@@ -60,6 +60,18 @@ final class Renderer {
         view.device = d; view.colorPixelFormat = .bgra8Unorm; view.depthStencilPixelFormat = .depth32Float; view.framebufferOnly = true
     }
 
+    /// A picture as a texture, with its colors the right way round and smaller copies for when it's far away.
+    func texture(of c: CGImage, straight: Bool = false) -> MTLTexture? {
+        let w = c.width, h = c.height
+        guard let x = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue), let m = x.data else { return nil }
+        x.draw(c, in: CGRect(x: 0, y: 0, width: w, height: h))
+        if straight { let p = m.assumingMemoryBound(to: UInt8.self); for i in 0..<(w * h) { let a = Int(p[i * 4 + 3]); if a > 0, a < 255 { for k in 0..<3 { p[i * 4 + k] = UInt8(min(255, Int(p[i * 4 + k]) * 255 / a)) } } } }
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: w, height: h, mipmapped: true); d.usage = .shaderRead
+        guard let t = device.makeTexture(descriptor: d) else { return nil }
+        t.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: m, bytesPerRow: w * 4)
+        if let b = queue.makeCommandBuffer(), let e = b.makeBlitCommandEncoder() { e.generateMipmaps(for: t); e.endEncoding(); b.commit() }
+        return t
+    }
     private func target(_ w: Int, _ h: Int, _ usage: MTLTextureUsage) -> MTLTexture? {
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)
         d.usage = usage; d.storageMode = .private
