@@ -15,7 +15,7 @@ struct WindowState: Codable {
 
 struct Settings: Codable {
     // look
-    var textSize: Float = 12, windowSize: Float = 14, glassDark: Float = 3, glassBlur: Float = 3, round: Float = 7, rim: Float = 6, bend: Float = 8, shadow: Float = 5
+    var textSize: Float = 12, windowSize: Float = 14, glassDark: Float = 4, glassBlur: Float = 4, round: Float = 7, rim: Float = 6, bend: Float = 8, shadow: Float = 5
     // colors, each on its own
     var glassColor = 0, buttonColor = 0, pointerColor = 0, textColor = 0, accentColor = 6
     // shapes
@@ -28,6 +28,8 @@ struct Settings: Codable {
     var learn = true, catchUp = true, seenGrain: Float = 0.03
     // where you watch
     var place = 0
+    // the slim bar beside your window
+    var rail = true
     // video and screens
     var curve: Float = 4, glow: Float = 5
     // your viewer's lenses
@@ -39,7 +41,7 @@ struct Settings: Codable {
     var shortcuts = false, flipBack = false, airZoom = false
     var fingers = ["web", "claude", "keys", "hide"]
     // more
-    var sounds: Float = 5, clock24 = false, dock = 0, freeShape = true, lens = 0, walls = true, solid = false, fill = false, nightLight = true, taps = true, voice = false, laptopZoom: Float = 10
+    var sounds: Float = 5, clock24 = false, dock = 2, freeShape = true, lens = 0, walls = true, solid = false, fill = false, nightLight = true, taps = true, voice = false, laptopZoom: Float = 10
 
     /// which version of the hands and camera these were saved with
     var made = 2
@@ -54,6 +56,7 @@ struct Settings: Codable {
         if old["made"] == nil {   // from the first version: your look stays, the parts that didn't work are set fresh
             s.aim = plain.aim; s.easyPinch = plain.easyPinch; s.fill = false; s.solid = false; s.roomSize = max(s.roomSize, plain.roomSize); s.windowSize = max(s.windowSize, plain.windowSize); s.edgeFade = min(s.edgeFade, plain.edgeFade); s.holdStill = false; s.lens = 0; s.made = 2
         }
+        if old["rail"] == nil { s.dock = plain.dock; if s.glassBlur == 3 || s.glassBlur == 7 { s.glassBlur = plain.glassBlur }; if s.glassDark == 3 { s.glassDark = plain.glassDark } }   // the bar moved to the side of your window
         if old["grain"] == nil, s.glassBlur == 7 { s.glassBlur = plain.glassBlur; s.bend = max(s.bend, plain.bend) }   // clear glass instead of frosted
         if old["grain"] == nil { s.sharp = min(s.sharp, plain.sharp) }   // the old sharpening made grain worse
         if s.lens > 1 { s.lens = 0 }
@@ -74,7 +77,7 @@ enum Palette {
 struct Theme {
     let name: String, glass: Int, button: Int, pointer: Int, text: Int, accent: Int, dark: Float, fill: Int, shape: Int, blur: Float, bend: Float
     static let all = [
-        Theme(name: "Liquid", glass: 0, button: 0, pointer: 0, text: 0, accent: 6, dark: 3, fill: 0, shape: 0, blur: 3, bend: 8),
+        Theme(name: "Liquid", glass: 0, button: 0, pointer: 0, text: 0, accent: 6, dark: 4, fill: 0, shape: 0, blur: 4, bend: 8),
         Theme(name: "Frost", glass: 0, button: 0, pointer: 0, text: 0, accent: 0, dark: 4, fill: 0, shape: 0, blur: 9, bend: 4),
         Theme(name: "Ocean", glass: 6, button: 6, pointer: 6, text: 0, accent: 7, dark: 4, fill: 0, shape: 0, blur: 5, bend: 6),
         Theme(name: "Ember", glass: 2, button: 2, pointer: 3, text: 0, accent: 3, dark: 5, fill: 1, shape: 1, blur: 7, bend: 4),

@@ -7,7 +7,7 @@ extension Stage {
 
     func build() {
         // browser: the page, with its bar above
-        let web = Panel("web", "Browser", 1.02, 0.605, px: 1400); web.home = V2(0, 0.04); web.dist = 1.3; web.corner = 0.018; web.fixedShape = true
+        let web = Panel("web", "Browser", 1.02, 0.605, px: 1400); web.home = V2(0, 0.04); web.dist = 1.52; web.corner = 0.018; web.fixedShape = true
         add(web) { [weak self] p in self?.drawWebStart(p) }
         web.onOpen = { [weak self] in guard let self else { return }; self.by["web"]!.isMedia = !self.browser.home; self.typingTo = self.browser.home ? "webbar" : "web"; self.show("webbar", true) }
         web.onClose = { [weak self] in self?.show("webbar", false); if self?.typingTo.hasPrefix("web") == true { self?.typingTo = "notes" } }
@@ -17,7 +17,7 @@ extension Stage {
         let bar = Panel("webbar", "Address", 1.0, 0.075, px: 1560); bar.home = V2(0, 0.34); bar.dist = 1.25; bar.corner = 0.037; bar.fixedShape = true
         add(bar) { [weak self] p in self?.drawWebBar(p) }
 
-        let cl = Panel("claude", "Claude", 1.02, 0.605, px: 1400); cl.home = V2(0, 0.05); cl.dist = 1.3; cl.corner = 0.018; cl.fixedShape = true
+        let cl = Panel("claude", "Claude", 1.02, 0.605, px: 1400); cl.home = V2(0, 0.05); cl.dist = 1.52; cl.corner = 0.018; cl.fixedShape = true
         add(cl) { p in p.text("Opening Claude", p.w / 2, p.h / 2, 48, .light, align: 1) }
         cl.onOpen = { [weak self] in guard let self else { return }; if self.claude.web.url == nil { self.claude.go("https://claude.ai/new") }; self.typingTo = "claude"; self.show("claudebar", true) }
         cl.onClose = { [weak self] in self?.show("claudebar", false); if self?.typingTo == "claude" { self?.typingTo = "notes" } }
@@ -94,7 +94,7 @@ extension Stage {
             self.laptop.point(q, now: CACurrentMediaTime(), force: down != held)
             if down != held { held = down; self.laptop.press(down) }
         }
-        let film = Panel("film", "Video", 0.98, 0.55, px: 1000); film.home = V2(0, 0.06); film.dist = 1.45; film.corner = 0.016; film.isMedia = true
+        let film = Panel("film", "Video", 0.98, 0.55, px: 1000); film.home = V2(0, 0.06); film.dist = 1.52; film.corner = 0.016; film.isMedia = true
         add(film) { [weak self] p in p.text(self?.playerOut == nil ? "No video yet" : "Loading", p.w / 2, p.h * 0.45, 46, .medium, align: 1); p.text("Add one from the start screen.", p.w / 2, p.h * 0.55, 30, .regular, p.soft, align: 1) }
         film.fixedShape = true; film.onOpen = { [weak self] in self?.player.play(); self?.show("filmbar", true) }; film.onClose = { [weak self] in self?.keepPlace(); self?.player.pause(); self?.show("filmbar", false) }
         film.onTap = { [weak self] _ in guard let q = self?.player else { return }; q.rate > 0 ? q.pause() : q.play() }
@@ -120,7 +120,7 @@ extension Stage {
         let fit = Panel("fit", "Settings", 0.6, 0.61, px: 1200); fit.home = V2(0, 0.05); fit.fixedShape = true; add(fit) { [weak self] p in self?.drawSettings(p) }
         let guide = Panel("guide", "Your hands", 0.54, 0.44, px: 1080); guide.home = V2(0, 0.08); guide.fixedShape = true; add(guide) { [weak self] p in self?.drawGuide(p) }
         let dock = Panel("dock", "Dock", 1.0, 0.1, px: 1800); dock.isDock = true; dock.corner = 0.05; dock.fixedShape = true; add(dock) { [weak self] p in self?.drawDock(p) }
-        dock.repaint(set)
+        dock.repaint(set); buildHome()
         for (c, p) in [("webbar", "web"), ("claudebar", "claude"), ("modelbar", "model"), ("filmbar", "film"), ("boardbar", "board")] { by[c]!.parent = by[p] }
     }
 
@@ -302,7 +302,7 @@ extension Stage {
             p.text("Seated shows more at once, but windows turn with you instead of staying put.", L, y + 64, 28, .regular, p.soft)
             p.text("\(camera.note). Drawing \(Int(fps)) fps, hands \(Int(handLag * 1000)) ms, grain \(String(format: "%.1f", camera.grain * 100))\(easeBy > 0 ? ", easing off while it's hot" : "")", L, y + 124, 28, .regular, p.soft)
         case 4:
-            slide("Eye spacing", \.eyeGap, 0, 8); slide("World size", \.roomSize, 7, 14, 0.5); slide("Curved screens", \.curve, 0, 10); slide("Screen glow", \.glow, 0, 10); slide("Dock height", \.dockHeight, 0, 10); choose("Dock", \.dock, ["Always", "Look down", "Off"]); choose("Watch in", \.place, Stage.watch)
+            slide("Eye spacing", \.eyeGap, 0, 8); slide("World size", \.roomSize, 7, 14, 0.5); slide("Curved screens", \.curve, 0, 10); slide("Screen glow", \.glow, 0, 10); slide("Bottom bar height", \.dockHeight, 0, 10); yes("Side bar", \.rail); choose("Bottom bar", \.dock, ["Always", "Look down", "Off"]); choose("Watch in", \.place, Stage.watch)
             p.text("Seeing double? Change eye spacing one step at a time.", L, y + 24, 30, .regular, p.soft)
             p.text("World size changes how big everything looks. 10 is true to life.", L, y + 68, 30, .regular, p.soft)
             p.button(CGRect(x: 60, y: y + 120, width: 620, height: 84), "Match your viewer's lenses", on: true, size: 32) { [weak self] in self?.show("fit", false); self?.show("lens", true) }

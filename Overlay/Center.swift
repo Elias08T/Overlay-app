@@ -21,7 +21,7 @@ extension Stage {
             for (i, q) in all.enumerated() { round(CGRect(x: r.minX + pad + CGFloat(i % 2) * (d + pad), y: r.minY + pad + CGFloat(i / 2) * (d + pad), width: d, height: d), q.0, q.1, q.2, go(q.3)) }
         }
         four(0, [("keyboard", "Keyboard", by["keys"]?.open == true, "keys"), ("pencil.and.scribble", "Write", by["board"]?.open == true, "board"), ("mic", "Voice", voice.on && !captions, "talk"), ("captions.bubble", "Captions", captions, "captions")])
-        four(2, [("scope", "Recenter", false, "center"), ("rectangle.3.group", "See all windows", !spread.isEmpty, "all"), ("eye.slash", "Hide all windows", false, "hide"), ("plus.magnifyingglass", "Zoom", by["zoom"]?.open == true, "zoom")])
+        four(2, [("scope", "Recenter", false, "center"), ("rectangle.3.group", "See all windows", !spread.isEmpty, "all"), ("eye.slash", "Hide all windows", false, "hide"), ("square.grid.2x2", "Home", by["home"]?.open == true, "home")])
         // the four that never leave: brightness, sound, text, windows. Drag like on your phone, or tap the top half for more and the bottom half for less.
         func tall(_ c: Int, _ icon: String, _ name: String, _ k: WritableKeyPath<Settings, Float>, _ lo: Float, _ hi: Float) {
             let r = cell(c, 2, 1, 2), v = CGFloat((set[keyPath: k] - lo) / (hi - lo)), shape = p.rounded(r, u * 0.36)

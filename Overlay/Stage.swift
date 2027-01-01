@@ -37,6 +37,8 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
     // how much is held back to keep up
     var easeBy = 0, quickFor = 0, easeWait = 15
     var centerNames: [(CGRect, String)] = [], centerName = ""
+    // the home screen and the bar beside your window
+    var frontId = "", railAt: Double?, railLeft = -10.0, emptyAt: Double?, homeComes = true
     // signing in with the phone out
     var signing: Browser?, signView: SignIn?, signAsked: [String: Double] = [:], signTimer: Timer?, backAt: Double?
     // writing in the air
@@ -156,12 +158,13 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
         let v = on ?? !p.open; if v == p.open { return }
         p.open = v
         if v { place(p); p.repaint(set); p.onOpen?() } else { p.onClose?() }
-        redraw("dock"); tick(v ? .open : .close); saveWindows()
+        if v { touched(p) } else if id != "home", id != "center", p.parent == nil { emptyAt = CACurrentMediaTime() }
+        redraw("dock"); redraw("rail"); tick(v ? .open : .close); saveWindows()
     }
     /// puts a window in front of where you face now, beside the others instead of on top of them
     func place(_ p: Panel) {
         guard p.parent == nil else { return }
-        let f = angles(head.forward), fixed = ["banner", "caption", "setup", "center", "keys", "signin"].contains(p.id)
+        let f = angles(head.forward), fixed = ["banner", "caption", "setup", "center", "keys", "signin", "home"].contains(p.id)
         let others = panels.filter { $0 !== p && $0.open && !$0.isDock && $0.parent == nil && !["banner", "caption", "center", "keys"].contains($0.id) }
         func crowd(_ x: Float) -> Float {
             others.reduce(0) { n, q in
@@ -176,7 +179,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
     }
     /// a bar rides along with its window
     func ride(_ c: Panel) {
-        guard let p = c.parent else { return }
+        guard let p = c.parent else { return }; if c.side { rideSide(c, p); return }
         let m = p.model, k = sizeOf(p), ph = p.h * k, ch = c.h * sizeOf(c)
         c.pos = p.shownPos + p.up0(m) * (ph / 2 + c.lift + ch / 2) + V3(m.columns.2.x, m.columns.2.y, m.columns.2.z) * 0.012
         c.shownPos = c.pos; c.facing = c.pos + V3(m.columns.2.x, m.columns.2.y, m.columns.2.z); c.up = p.up0(m); c.scale = p.id == "model" ? 1 : p.scale
@@ -223,7 +226,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
     }
     func states() -> [WindowState] {
         let f = angles(head.forward).yaw
-        return panels.filter { $0.open && !$0.isDock && $0.parent == nil && !["fit", "guide", "banner", "setup", "center", "caption", "board", "score", "lens", "play"].contains($0.id) }.map { p in
+        return panels.filter { $0.open && !$0.isDock && $0.parent == nil && !["fit", "guide", "banner", "setup", "center", "caption", "board", "score", "lens", "play", "home", "signin"].contains($0.id) }.map { p in
             let r = p.pos - head.position, a = angles(simd_normalize(r))
             return WindowState(id: p.id, x: p.wall == nil ? simd_length(r) : p.freeDist, y: 0, z: 0, yaw: wrap(a.yaw - f), pitch: a.pitch, scale: p.wall == nil ? p.scale : p.freeScale, w: p.w, h: p.h)
         }
@@ -243,7 +246,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
     private var pendingWindows: [WindowState]?
     private func restoreWindows() {
         if let d = UserDefaults.standard.data(forKey: "windows"), let w = try? JSONDecoder().decode([WindowState].self, from: d), !w.isEmpty { pendingWindows = w }
-        else { pendingWindows = [WindowState(id: "clock", x: 1.25, y: 0, z: 0, yaw: 0.34, pitch: 0.09, scale: 1, w: 0.36, h: 0.27), WindowState(id: "planet", x: 1.1, y: 0, z: 0, yaw: -0.34, pitch: 0.04, scale: 1, w: 0.34, h: 0.34)] }
+        else { pendingWindows = [] }
     }
     func saveLayout(_ n: Int) { if let d = try? JSONEncoder().encode(Layout(settings: set, windows: states())) { UserDefaults.standard.set(d, forKey: "layout\(n)") } }
     func hasLayout(_ n: Int) -> Bool { UserDefaults.standard.data(forKey: "layout\(n)") != nil }
@@ -528,7 +531,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
         fps += (1 / dt - fps) * 0.03
         guard let s = camera.shot() else { return }
         head = s.head; shownTime = s.time
-        if !ready, camera.settled || now - firstShot(now) > 4 { ready = true; dockAt = head.position; by["dock"]?.home.x = angles(head.forward).yaw; if let w = pendingWindows { if helloAt != nil || by["setup"]!.open { savedWindows = w } else { use(w) }; pendingWindows = nil } }
+        if !ready, camera.settled || now - firstShot(now) > 4 { ready = true; dockAt = head.position; by["dock"]?.home.x = angles(head.forward).yaw; if let w = pendingWindows { if helloAt != nil || by["setup"]!.open { savedWindows = w } else { use(w) }; pendingWindows = nil; emptyAt = now } }
         if dirtySettings { dirtySettings = false; set.save() }
         if helloAt == nil, !set.airZoom || handsOff || !drawing(now) { for h in hands { handle(h, now, dt) } }
         bothPalms(now); checkSum(now); loadSpace(); captionFollows(now); lay(now, dt)
@@ -562,7 +565,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
         let b = UIDevice.current.batteryLevel; if b > 0, b <= 0.2, !warned { warned = true; banner("battery.25", "Battery \(Int(b * 100))%", "Good time for a break.") } else if b > 0.3 { warned = false }
         if let t = bannerEnds, now > t { bannerEnds = nil; by["banner"]?.open = false }
         if by["film"]!.open { if now - scrubAt > 0.8 { scrub = nil }; redraw("filmbar"); keepPlace() }; if by["play"]!.open { redraw("play") }
-        redraw("clock"); if by["center"]!.open, Int(Date().timeIntervalSince1970) % 60 < 2 { redraw("center") }; if setupStep == 2 { redraw("setup") }; if by["fit"]!.open, page == 3 { redraw("fit") }
+        redraw("clock"); if by["home"]!.open, Int(Date().timeIntervalSince1970) % 60 < 2 { redraw("home") }; if by["center"]!.open, Int(Date().timeIntervalSince1970) % 60 < 2 { redraw("center") }; if setupStep == 2 { redraw("setup") }; if by["fit"]!.open, page == 3 { redraw("fit") }
     }
     private func pullVideo() {
         guard by["film"]!.open, let o = playerOut, !pullSpatial() else { return }
@@ -720,7 +723,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
             if h !== pad, let was = h.trail.last(where: { now - $0.0 > (quickKeys ? 0.03 : 0.06) }) ?? h.trail.first, was.1 == nil || was.1!.panel.open || was.1!.panel.isDock { s = was.1; hit = was.2 }
             if s == nil, catchStar(h.aim) { h.freeAt = now + 0.05 }
             if let s {
-                let a = angles(h.aim), rel = s.panel.pos - head.position, pa = angles(simd_normalize(rel)), p = s.panel
+                touched(s.panel); let a = angles(h.aim), rel = s.panel.pos - head.position, pa = angles(simd_normalize(rel)), p = s.panel
                 h.drag = Hand.Drag(panel: p, part: s.part, local: s.u, yaw0: a.yaw, pitch0: a.pitch, yaw: a.yaw, pitch: a.pitch, offYaw: wrap(pa.yaw - a.yaw), offPitch: pa.pitch - a.pitch, size0: h.size, dist0: simd_length(rel), scale0: p.scale, since: now, hit: hit)
                 if s.part == .body {
                     if hit?.slide != nil { h.drag!.part = .slide }
@@ -834,6 +837,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
 
     // MARK: putting it on screen
     private func lay(_ now: Double, _ dt: Float) {
+        layRail(now)
         let f = angles(head.forward), dock = by["dock"]!
         // the dock stays put in the room. It glides over only once you've turned or walked away from it
         let off = wrap(f.yaw - dock.home.x), walked = V2(head.position.x - dockAt.x, head.position.z - dockAt.z)
