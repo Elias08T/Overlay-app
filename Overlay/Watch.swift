@@ -115,7 +115,7 @@ extension Stage {
         // the one you're looking at
         let left: CGFloat = side.isEmpty ? M : M + 262, h = CGRect(x: left, y: 134, width: p.w - left - M, height: 400), old = !s.film.isEmpty, wide = old ? nil : guide.back(s).flatMap { Pics.all.get($0, 1280, again) }, tall = old ? nil : Pics.all.get(s.big, 900, again)
         p.c.saveGState(); p.rounded(h, 44).addClip(); UIColor(red: 0.07, green: 0.08, blue: 0.11, alpha: 1).setFill(); UIBezierPath(rect: h).fill()
-        if old { let c = Stage.reels[max(0, Show.films.firstIndex(of: s) ?? 0) % Stage.reels.count]; p.glowCard(h, 44, RGB(hex: c.0), RGB(hex: c.1)); p.symbol("film", h.maxX - 230, h.midY, 210, UIColor(white: 1, alpha: 0.16), weight: .thin) }
+        if old { let c = Stage.reels[max(0, Show.films.firstIndex(of: s) ?? 0) % Stage.reels.count]; p.glowCard(h, 44, RGB(hex: c.0), RGB(hex: c.1)); p.symbol("film", h.maxX - 230, h.midY, 210, UIColor(white: 1, alpha: 0.16), weight: .light) }
         if let i = wide ?? tall { let k = max(h.width / i.size.width, h.height / i.size.height), w = i.size.width * k, g = i.size.height * k; i.draw(in: CGRect(x: h.midX - w / 2, y: wide == nil ? h.minY - (g - h.height) * 0.25 : h.midY - g / 2, width: w, height: g)) }
         if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [UIColor(white: 0.03, alpha: 0.95).cgColor, UIColor(white: 0.03, alpha: 0.8).cgColor, UIColor(white: 0.03, alpha: 0).cgColor] as CFArray, locations: [0, 0.5, 1]) { p.c.drawLinearGradient(g, start: CGPoint(x: h.minX, y: 0), end: CGPoint(x: h.minX + h.width * 0.8, y: 0), options: []) }
         p.c.restoreGState()
