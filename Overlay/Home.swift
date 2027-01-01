@@ -84,17 +84,26 @@ extension Stage {
             p.orb(r, RGB(hex: q.1), RGB(hex: q.2)); p.symbol(Stage.look(q.0).1, x, r.midY, 50, .white, weight: .regular); p.text(Stage.look(q.0).0, x, r.maxY + 26, 28, .regular, align: 1, max: cw - 12)
             p.hits.append(Hit(rect: CGRect(x: x - cw / 2 + 12, y: y - 8, width: cw - 24, height: ch - 12), repeats: false) { [weak self] in self?.openApp(q.0) })
         }
-        // what's next, and your notes
-        func tile(_ r: CGRect, _ t: String, _ id: String) { p.card(r, 48); p.text(t, r.minX + 34, r.minY + 44, 28, .medium, p.soft); p.symbol("chevron.right", r.maxX - 38, r.minY + 44, 22, p.soft); p.hits.append(Hit(rect: r, repeats: false) { [weak self] in self?.openApp(id) }) }
-        let x = a.maxX + 22, w = p.w - M - x, up = CGRect(x: x, y: 152, width: w, height: 269), no = CGRect(x: x, y: 443, width: w, height: 269)
+        // a picture card on top, then what's next and your notes
+        let x = a.maxX + 22, w = p.w - M - x, hero = CGRect(x: x, y: 152, width: w, height: 250), hour = Calendar.current.component(.hour, from: now)
+        p.photo(hero, 48, Art.image(hour >= 19 || hour < 5 ? "Night lake" : "Morning"))
+        let going = browser.tabs.indices.contains(browser.at) && browser.web.url != nil
+        p.text(going ? "Pick up where you left off" : hour < 5 || hour >= 18 ? "Good evening" : hour < 12 ? "Good morning" : "Good afternoon", hero.minX + 32, hero.maxY - 84, going ? 27 : 40, going ? .regular : .semibold, .white, max: w - 64)
+        p.text(going ? browser.name(browser.at) : "What do you want to do?", hero.minX + 32, hero.maxY - 42, going ? 36 : 28, going ? .semibold : .regular, .white, max: w - 64)
+        p.hits.append(Hit(rect: hero, repeats: false) { [weak self] in guard let self else { return }; if going { self.browser.home = false; self.browser.onChange?() }; self.openApp("web") })
+        func tile(_ r: CGRect, _ t: String, _ id: String) { p.card(r, 40); p.text(t, r.minX + 28, r.minY + 34, 25, .medium, p.soft); p.symbol("chevron.right", r.maxX - 32, r.minY + 34, 20, p.soft); p.hits.append(Hit(rect: r, repeats: false) { [weak self] in self?.openApp(id) }) }
+        let up = CGRect(x: x, y: 420, width: w, height: 138), no = CGRect(x: x, y: 574, width: w, height: 138)
         tile(up, "Up next", "today"); tile(no, "Notes", "notes")
-        if day.events.isEmpty { p.text("Nothing coming up", up.minX + 34, up.midY + 10, 34, .regular, max: w - 68) }
-        for (i, e) in day.events.prefix(2).enumerated() { let y = up.minY + 84 + CGFloat(i) * 88; e.color.setFill(); p.rounded(CGRect(x: up.minX + 34, y: y + 4, width: 6, height: 66), 3).fill(); p.text(e.title, up.minX + 58, y + 20, 32, .medium, max: w - 96); p.text(e.when, up.minX + 58, y + 58, 26, .regular, p.soft, max: w - 96) }
-        let lines = note.split(separator: "\\n").prefix(3); if lines.isEmpty { p.text("Nothing written yet", no.minX + 34, no.midY + 10, 34, .regular, max: w - 68) }
-        for (i, l) in lines.enumerated() { p.text(String(l.prefix(40)), no.minX + 34, no.minY + 104 + CGFloat(i) * 54, 32, .regular, max: w - 68) }
+        if let e = day.events.first { e.color.setFill(); p.rounded(CGRect(x: up.minX + 28, y: up.minY + 60, width: 6, height: 60), 3).fill(); p.text(e.title, up.minX + 50, up.minY + 74, 31, .medium, max: w - 84); p.text(e.when, up.minX + 50, up.minY + 109, 25, .regular, p.soft, max: w - 84) } else { p.text("Nothing coming up", up.minX + 28, up.minY + 88, 32, .regular, max: w - 60) }
+        let lines = note.split(separator: "\n").prefix(2); if lines.isEmpty { p.text("Nothing written yet", no.minX + 28, no.minY + 88, 32, .regular, max: w - 60) }
+        for (i, l) in lines.enumerated() { p.text(String(l.prefix(40)), no.minX + 28, no.minY + 73 + CGFloat(i) * 38, 28, .regular, max: w - 60) }
         // where to watch, and quick buttons
-        let s = CGRect(x: M, y: 734, width: 760, height: 148); p.card(s, 48); p.text("Watch in", s.minX + 34, s.midY, 28, .medium, p.soft); let pw: CGFloat = 138
-        for (i, t) in Stage.watch.enumerated() { p.button(CGRect(x: s.minX + 172 + CGFloat(i) * (pw + 6), y: s.minY + 32, width: pw, height: 84), t, on: set.place == i, size: 27, radius: 42) { [weak self] in self?.set.place = i } }
+        let s = CGRect(x: M, y: 734, width: 868, height: 148), pw = (s.width - 48) / 4
+        for (i, t) in Stage.watch.enumerated() {
+            let r = CGRect(x: s.minX + CGFloat(i) * (pw + 16), y: s.minY, width: pw, height: s.height); p.photo(r, 40, Art.image(t), shade: 0.7); p.text(t, r.minX + 22, r.maxY - 28, 27, .semibold, .white)
+            if set.place == i { UIColor(white: 1, alpha: 0.95).setStroke(); let o = p.rounded(r.insetBy(dx: 2, dy: 2), 38); o.lineWidth = 5; o.stroke(); p.dot(r.maxX - 28, r.minY + 28, 15, .white); p.symbol("checkmark", r.maxX - 28, r.minY + 28, 16, UIColor(white: 0.1, alpha: 1), weight: .semibold) }
+            p.hits.append(Hit(rect: r, repeats: false) { [weak self] in self?.set.place = i })
+        }
         let q = CGRect(x: s.maxX + 22, y: 734, width: p.w - M - s.maxX - 22, height: 148); p.card(q, 48)
         let all: [(String, String)] = [("keyboard", "keys"), ("scope", "center"), ("rectangle.3.group", "all"), ("mic", "talk"), ("switch.2", "controls"), ("gearshape", "fit")] + (homePage == 1 && !myApps.isEmpty ? [(trimApps ? "checkmark" : "minus.circle", "trim")] : []), qs = (q.width - 24) / CGFloat(all.count)
         for (i, k) in all.enumerated() { let d: CGFloat = min(88, qs - 8); p.button(CGRect(x: q.minX + 12 + (CGFloat(i) + 0.5) * qs - d / 2, y: q.midY - d / 2, width: d, height: d), "", on: k.1 == "talk" && voice.on || k.1 == "trim" && trimApps, size: 38, symbol: k.0, radius: d / 2) { [weak self] in if k.1 == "trim" { self?.trimApps.toggle() } else { k.1 == "fit" ? self?.openApp("fit") : self?.act(k.1) } } }

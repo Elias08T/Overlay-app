@@ -12,7 +12,7 @@ struct Quad { var u: QuadU; var model: M4; var tex: MTLTexture?, right: MTLTextu
 
 final class Renderer {
     let device: MTLDevice, queue: MTLCommandQueue
-    private let rgb: MTLRenderPipelineState, back: MTLRenderPipelineState, quad: MTLRenderPipelineState, learn: MTLRenderPipelineState, mesh: MTLRenderPipelineState, warp: MTLRenderPipelineState, flat: MTLDepthStencilState, deep: MTLDepthStencilState
+    private let rgb: MTLRenderPipelineState, back: MTLRenderPipelineState, quad: MTLRenderPipelineState, learn: MTLRenderPipelineState, mesh: MTLRenderPipelineState, warp: MTLRenderPipelineState, calm: MTLRenderPipelineState, flat: MTLDepthStencilState, deep: MTLDepthStencilState
     var standing: Standing?
     private var memory: MTLTexture?, memAt = V3(0, 0, 0), memFar: Float = 2.5, memNew = true, memTurn = 0
     private var cache: CVMetalTextureCache?
@@ -24,6 +24,9 @@ final class Renderer {
     private var scene: MTLTexture?, sceneDeep: MTLTexture?
     /// real maps for the planets, their ring and the stars
     /// the place you watch in: which one, how much of it shows, which way the screen is, how high the floor is
+    /// blend each camera picture with the ones before it, so grain averages away
+    var steady = true
+    private var raw: MTLTexture?, past: [MTLTexture] = [], pastAt = 0, pastHead: M4?, pastLens = V4(0, 0, 0, 0)
     /// fewer extras, when the phone is hot
     var light = false
     /// how grainy the camera is, and how far your head has turned since its last picture
@@ -37,11 +40,11 @@ final class Renderer {
     @MainActor init?(view: MTKView) {
         guard let d = MTLCreateSystemDefaultDevice(), let q = d.makeCommandQueue(), let lib = d.makeDefaultLibrary() else { return nil }
         device = d; queue = q
-        func pipe(_ v: String, _ f: String, blend: Bool, depth: Bool = true) -> MTLRenderPipelineState? {
+        func pipe(_ v: String, _ f: String, blend: Bool, depth: Bool = true, format: MTLPixelFormat = .bgra8Unorm) -> MTLRenderPipelineState? {
             let p = MTLRenderPipelineDescriptor()
             p.vertexFunction = lib.makeFunction(name: v); p.fragmentFunction = lib.makeFunction(name: f)
             let c = p.colorAttachments[0]!
-            c.pixelFormat = .bgra8Unorm
+            c.pixelFormat = format
             if depth { p.depthAttachmentPixelFormat = .depth32Float }
             if blend {
                 c.isBlendingEnabled = true
@@ -50,8 +53,8 @@ final class Renderer {
             }
             return try? d.makeRenderPipelineState(descriptor: p)
         }
-        guard let a = pipe("fullV", "rgbF", blend: false, depth: false), let b = pipe("backV", "backF", blend: false), let c = pipe("quadV", "quadF", blend: true), let m = pipe("fullV", "memF", blend: true, depth: false), let k = pipe("meshV", "meshF", blend: true), let wp = pipe("fullV", "warpF", blend: false) else { return nil }
-        rgb = a; back = b; quad = c; learn = m; mesh = k; warp = wp
+        guard let a = pipe("fullV", "rgbF", blend: false, depth: false), let b = pipe("backV", "backF", blend: false), let c = pipe("quadV", "quadF", blend: true), let m = pipe("fullV", "memF", blend: true, depth: false), let k = pipe("meshV", "meshF", blend: true), let wp = pipe("fullV", "warpF", blend: false), let st = pipe("fullV", "steadyF", blend: false, depth: false, format: .rgba16Float) else { return nil }
+        rgb = a; back = b; quad = c; learn = m; mesh = k; warp = wp; calm = st
         let no = MTLDepthStencilDescriptor(); no.depthCompareFunction = .always; no.isDepthWriteEnabled = false
         let yes = MTLDepthStencilDescriptor(); yes.depthCompareFunction = .less; yes.isDepthWriteEnabled = true
         guard let f0 = d.makeDepthStencilState(descriptor: no), let f1 = d.makeDepthStencilState(descriptor: yes) else { return nil }
@@ -80,8 +83,8 @@ final class Renderer {
         if let b = queue.makeCommandBuffer(), let e = b.makeBlitCommandEncoder() { e.generateMipmaps(for: t); e.endEncoding(); b.commit() }
         return t
     }
-    private func target(_ w: Int, _ h: Int, _ usage: MTLTextureUsage, mips: Bool = false) -> MTLTexture? {
-        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: mips)
+    private func target(_ w: Int, _ h: Int, _ usage: MTLTextureUsage, mips: Bool = false, format: MTLPixelFormat = .bgra8Unorm) -> MTLTexture? {
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: w, height: h, mipmapped: mips)
         d.usage = usage; d.storageMode = .private
         return device.makeTexture(descriptor: d)
     }
@@ -100,21 +103,34 @@ final class Renderer {
         return (x, t)
     }
 
-    private func picture(_ s: Shot, _ cb: MTLCommandBuffer) {
-        guard s.time != lastTime, let ty = plane(s.pixels, 0, .r8Unorm), let tc = plane(s.pixels, 1, .rg8Unorm), let y = CVMetalTextureGetTexture(ty), let c = CVMetalTextureGetTexture(tc) else { return }
+    private func picture(_ s: Shot, _ cb: MTLCommandBuffer, _ flipped: Bool) {
+        let kind = CVPixelBufferGetPixelFormatType(s.pixels), deep = [kCVPixelFormatType_420YpCbCr10BiPlanarFullRange, kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange].contains(kind)
+        guard s.time != lastTime, let ty = plane(s.pixels, 0, deep ? .r16Unorm : .r8Unorm), let tc = plane(s.pixels, 1, deep ? .rg16Unorm : .rg8Unorm), let y = CVMetalTextureGetTexture(ty), let c = CVMetalTextureGetTexture(tc) else { return }
         lastTime = s.time
-        if room == nil || room!.width != y.width || room!.height != y.height {
-            room = target(y.width, y.height, [.renderTarget, .shaderRead], mips: true)
+        if raw == nil || raw!.width != y.width || raw!.height != y.height {
+            raw = target(y.width, y.height, [.renderTarget, .shaderRead]); pastHead = nil
+            past = (0..<2).compactMap { _ in target(y.width, y.height, [.renderTarget, .shaderRead], mips: true, format: .rgba16Float) }
             small = target(320, max(8, 320 * y.height / y.width), [.renderTarget, .shaderRead])
             blurred = target(320, max(8, 320 * y.height / y.width), [.shaderWrite, .shaderRead])
         }
-        for t in [room, small] {
+        for t in [raw, small] {
             guard let t else { continue }
             let p = MTLRenderPassDescriptor(); p.colorAttachments[0].texture = t; p.colorAttachments[0].loadAction = .dontCare; p.colorAttachments[0].storeAction = .store
             guard let e = cb.makeRenderCommandEncoder(descriptor: p) else { continue }
             e.setRenderPipelineState(rgb); e.setFragmentTexture(y, index: 0); e.setFragmentTexture(c, index: 1)
-            var full = V4(1, 0, 0, 0); e.setFragmentBytes(&full, length: MemoryLayout<V4>.stride, index: 0)
+            var full = V4([kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange].contains(kind) ? 0 : 1, deep ? 1 : 0, 0, 0); e.setFragmentBytes(&full, length: MemoryLayout<V4>.stride, index: 0)
             e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3); e.endEncoding()
+        }
+        // each picture is lined up with the last one by how your head turned, then blended in
+        if past.count == 2, let raw {
+            let old = past[pastAt]; pastAt = 1 - pastAt; let p = MTLRenderPassDescriptor(); p.colorAttachments[0].texture = past[pastAt]; p.colorAttachments[0].loadAction = .dontCare; p.colorAttachments[0].storeAction = .store
+            if let e = cb.makeRenderCommandEncoder(descriptor: p) {
+                let same = steady && !light && pastHead != nil && abs(pastLens.x - s.lens.x) + abs(pastLens.z - s.lens.z) < 0.02
+                var u = MemU(); u.unhead = same ? pastHead!.inverse * s.head : matrix_identity_float4x4; u.cam = s.lens; u.more = V4(flipped ? -1 : 1, same ? 0 : 1, grain, 0)
+                e.setRenderPipelineState(calm); e.setFragmentBytes(&u, length: MemoryLayout<MemU>.stride, index: 0); e.setFragmentTexture(raw, index: 0); e.setFragmentTexture(old, index: 1)
+                e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3); e.endEncoding()
+            }
+            room = past[pastAt]; pastHead = s.head; pastLens = s.lens
         }
         if let r = room, let e = cb.makeBlitCommandEncoder() { e.generateMipmaps(for: r); e.endEncoding() }   // softer copies, so glass blurs smoothly
         if let a = small, let b = blurred { gauss.encode(commandBuffer: cb, sourceTexture: a, destinationTexture: b) }
@@ -158,7 +174,7 @@ final class Renderer {
     /// Draws the room and the windows, once for each eye.
     @MainActor func draw(_ view: MTKView, shot: Shot, eye: V3, quads: [Quad], s: Settings, split: Bool, flipped: Bool, keep: [Any]) {
         guard let cb = queue.makeCommandBuffer() else { return }
-        let fresh = shot.time != lastTime; picture(shot, cb)
+        let fresh = shot.time != lastTime; picture(shot, cb, flipped)
         if s.fill, fresh { remember(shot, flipped, cb) }
         pictureOn += (roomLevel - pictureOn) * 0.06
         guard let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable, let room, let blurred else { cb.commit(); return }

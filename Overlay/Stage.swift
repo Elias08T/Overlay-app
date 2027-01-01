@@ -81,7 +81,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
         (mtk.layer as? CAMetalLayer)?.maximumDrawableCount = 2   // the newest picture, not one waiting in line
         helloArt = (0..<2).map { _ in Canvas(device: g.device, queue: g.queue) }
         arc = Canvas(device: g.device, queue: g.queue); wallArt = Canvas(device: g.device, queue: g.queue); orb = Canvas(device: g.device, queue: g.queue)
-        camera.startGrain(set.seenGrain); build(); listenForPads(); loadInk(); drawChips(); loadPhotos(); start()
+        camera.startGrain(set.seenGrain); camera.wantHDR = set.hdr; build(); listenForPads(); loadInk(); drawChips(); loadPhotos(); start()
         browser.onChange = { [weak self] in guard let self, let w = self.by["web"] else { return }; w.isMedia = !self.browser.home; self.redraw("web"); self.redraw("webbar"); self.redraw("keys") }
         claude.home = false
         for b in [browser!, claude!] {
@@ -545,6 +545,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
         clockTick += 1; if clockTick % 60 == 0 { eachSecond(now) }
         if shade?.isHidden != sheet.isHidden { shade?.isHidden = sheet.isHidden }
         gfx.turn = set.catchUp ? camera.turned(since: s.time, by: now + 0.02) : matrix_identity_float4x4
+        gfx.steady = set.steady; if camera.wantHDR != set.hdr { camera.wantHDR = set.hdr; change(to: camera.lensNow) }
         gfx.grain = set.learn ? camera.grain : 0.03
         nameCenter()
         let q = collect(now)
@@ -668,6 +669,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
     private func look(_ d: V3) -> Spot? {
         var best: Spot?
         for p in panels where p.open || (p.isDock && p.fade > 0.5) {
+            if p.id == "banner" || p.id == "caption" { continue }   // messages never get in the way of what's behind them
             guard let (l, t) = land(d, p), t > 0.1, best == nil || t < best!.dist else { continue }
             let k = sizeOf(p)
             var part: Part?
