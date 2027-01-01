@@ -36,6 +36,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
     var spaceFor = -1, cinemaOn = false, before: (V3, Float)?, cinemaId = "", cinemaFrom = V3(0, 0, 0), sceneFloor: Float = -1, skyAsked = false
     // how much is held back to keep up
     var easeBy = 0, quickFor = 0, easeWait = 15
+    var centerNames: [(CGRect, String)] = [], centerName = ""
     // signing in with the phone out
     var signing: Browser?, signView: SignIn?, signAsked: [String: Double] = [:], signTimer: Timer?, backAt: Double?
     // writing in the air
@@ -541,6 +542,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
         if shade?.isHidden != sheet.isHidden { shade?.isHidden = sheet.isHidden }
         gfx.turn = set.catchUp ? camera.turned(since: s.time, by: now + 0.02) : matrix_identity_float4x4
         gfx.grain = set.learn ? camera.grain : 0.03
+        nameCenter()
         let q = collect(now)
         gfx.draw(view, shot: s, eye: head.position, quads: q, s: set, split: split, flipped: camera.flipped, keep: [playerTex as Any, rightTex as Any, s.pixels])
     }
@@ -642,7 +644,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
             // over the keyboard the dot is your pointing finger by itself, the way you'd type on a real one
             if h !== pad, !h.pinched, by["keys"]?.open == true {
                 // while you close a pinch it holds still instead of following the finger down
-                let f = h.closing < 0.25 ? simd_normalize(h.finger + h.fingerSpeed * h.lead(shownTime) * clamp((simd_length(h.fingerSpeed) - 0.12) / 0.5, 0, 1)) : simd_normalize(h.dir + h.fingerOff + h.speed * h.lead(shownTime))
+                let f = simd_normalize(h.aim - h.off + h.fingerOff)
                 if look(f)?.panel.id == "keys" { h.aim = f }
             }
             return
@@ -679,7 +681,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
         return best
     }
     func canWall(_ p: Panel) -> Bool { set.walls && camera.lensNow == .walk && p.id != "center" && p.id != "setup" && p.id != "keys" }
-    func sizeOf(_ p: Panel) -> Float { p.id == "model" ? p.scale * p.pop : p.id == "center" ? 1.15 * p.pop : p.id == "keys" ? p.scale * min(1.2, set.windowSize / 10) * p.pop : p.scale * (p.isDock ? 0.5 + set.windowSize / 20 : set.windowSize / 10) * p.pop }
+    func sizeOf(_ p: Panel) -> Float { p.id == "model" ? p.scale * p.pop : p.id == "center" ? p.pop : p.id == "keys" ? p.scale * min(1.2, set.windowSize / 10) * p.pop : p.scale * (p.isDock ? 0.5 + set.windowSize / 20 : set.windowSize / 10) * p.pop }
 
     func handle(_ h: Hand, _ now: Double, _ dt: Float) {
         let other = h === hands[0] ? hands[1] : hands[0]
@@ -706,7 +708,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
             }
         }
         // the key stays lit while your finger is on its way down
-        if h !== pad, h.litPanel == "keys", s?.panel.id == "keys", h.fingerSpeed.y < -0.3, !h.pinched, let r = h.litRect, let b = s?.panel.hits.first(where: { $0.rect == r }) { hit = b }
+        if h !== pad, h.litPanel == "keys", s?.panel.id == "keys", h.fingerSpeed.y < -0.3, h.closing < 0.25, !h.pinched, let r = h.litRect, let q = s, let c = q.panel.canvas, abs(CGFloat(q.u.x) * CGFloat(c.width) - r.midX) < r.width * 0.55, let b = q.panel.hits.first(where: { $0.rect == r }) { hit = b }
         h.litPanel = hit != nil ? s?.panel.id ?? "" : ""; h.litRect = hit?.rect
         h.sticky = hit != nil; h.over = s?.panel.id ?? ""
         // hands off: only the controls listen
@@ -868,7 +870,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
         if !split, !sheet.isHidden { gfx.standing = nil; return out }   // the start screen stays clean
         let glass = Palette.at(set.glassColor).simd, dark = 0.06 + set.glassDark * 0.09, rim = set.rim / 5
         func base(_ p: Panel) -> QuadU {
-            var u = QuadU(); u.look = V4(p.fade, p.hot && !p.isMedia ? 1 : 0, 0, set.glassBlur / 10); u.tint = V4(glass.x, glass.y, glass.z, dark); if p.id == "center" { u.tint = V4(0.8, 0.84, 0.92, 0.5); u.look.w = 0.8 }; u.extra = V4(rim, 0, 0, Float(now.truncatingRemainder(dividingBy: 1000))); u.bend.x = curveOf(p) * sizeOf(p); u.hoverFix = V4(set.bend / 10, p.isDock || p.parent != nil || ["banner", "center", "caption", "setup", "keys"].contains(p.id) ? 0 : 1, 0, 0); return u
+            var u = QuadU(); u.look = V4(p.fade, p.hot && !p.isMedia ? 1 : 0, 0, set.glassBlur / 10); u.tint = V4(glass.x, glass.y, glass.z, dark); if p.id == "center" { u.tint = V4(0.86, 0.9, 1, 0.4); u.look.w = 0.5 }; u.extra = V4(rim, 0, 0, Float(now.truncatingRemainder(dividingBy: 1000))); u.bend.x = curveOf(p) * sizeOf(p); u.hoverFix = V4(set.bend / 10, p.isDock || p.parent != nil || ["banner", "center", "caption", "setup", "keys"].contains(p.id) ? 0 : 1, 0, 0); return u
         }
         let shown = panels.filter { $0.fade > 0.01 }.sorted { simd_length($0.shownPos - head.position) > simd_length($1.shownPos - head.position) }
         for p in shown {

@@ -343,19 +343,21 @@ static float4 quadC(VOut in, constant Eye& e, constant Quad& q, texture2d<float>
     float rad = min(q.size.z, min(size.x, size.y) * 0.5), d = box(p, size * 0.5, rad); aa = fwidth(d); float a = 1.0 - smoothstep(-aa, aa, d); if (a < 0.003) { discard_fragment(); }
     // liquid glass: the edge is a curved lens, so it bends the room most right at the rim
     float lip = min(0.05, min(size.x, size.y) * 0.42), t0 = saturate(1.0 + d / lip);
-    float bow = t0 * t0 * t0 * q.hoverFix.x, per = aa > 0.0 ? 1.0 / aa : 400.0;
+    float bow = (1.0 - sqrt(max(0.0, 1.0 - t0 * t0))) * q.hoverFix.x, per = aa > 0.0 ? 1.0 / aa : 400.0;
     float2 nn = float2(box(p + float2(0.0005, 0), size * 0.5, rad) - box(p - float2(0.0005, 0), size * 0.5, rad), box(p + float2(0, 0.0005), size * 0.5, rad) - box(p - float2(0, 0.0005), size * 0.5, rad));
     nn = nn / max(length(nn), 1e-5);
-    float2 push = -nn * bow * lip * per * 1.5; float mixb = smoothstep(0.0, 0.5, q.look.w * (1.0 - 0.45 * t0));
-    float2 u = camUV(in.pos.xy + push, e), ur = camUV(in.pos.xy + push * 0.88, e), ub = camUV(in.pos.xy + push * 1.12, e);
-    float3 sharp = float3(room.sample(s, ur).r, room.sample(s, u).g, room.sample(s, ub).b), soft = float3(blur.sample(s, ur).r, blur.sample(s, u).g, blur.sample(s, ub).b);
-    float3 g = mix(sharp, soft, mixb);
+    float2 push = -nn * bow * lip * per * 1.7;
+    float2 u = camUV(in.pos.xy + push, e), ur = camUV(in.pos.xy + push * 0.9, e), ub = camUV(in.pos.xy + push * 1.1, e); float wide = q.look.w * (1.0 - 0.5 * t0);
+    // Clear glass: a true soft focus. Mixing a sharp picture with a blurry one is what makes glass look foggy
+    float3 g = float3(0.0); int taps = wide < 0.02 ? 1 : e.see.w > 0.5 ? 7 : 14;
+    for (int i = 0; i < taps; i++) { float t = float(i) * 2.39996, r = wide * 0.026 * sqrt((float(i) + 0.5) / float(taps)) * (taps > 1 ? 1.0 : 0.0); float2 o = float2(cos(t), sin(t) * 1.33) * r; g += float3(room.sample(s, ur + o).r, room.sample(s, u + o).g, room.sample(s, ub + o).b); }
+    g /= float(taps); if (wide > 0.3) { g = mix(g, float3(blur.sample(s, ur).r, blur.sample(s, u).g, blur.sample(s, ub).b), smoothstep(0.3, 0.75, wide)); }
     float2 out2 = max(abs(u - 0.5) - 0.47, 0.0); float beyond = smoothstep(0.0, 0.03, max(out2.x, out2.y));
     if (beyond > 0.0 && e.depth.w > 0.5) { float4 old = remembered(in.pos.xy + push, e, mem); g = mix(g, mix(g * 0.5, old.rgb, old.a), beyond); }
     if (e.misc.y > 0.005) { float3 ph = float3(0); for (int i = 0; i < 5; i++) { float t = float(i) * 2.399; ph += around(in.pos.xy + float2(cos(t), sin(t)) * 26.0 * q.look.w, e, photo, 4.5 * q.look.w); } g = mix(g, ph * 0.2, e.misc.y); }
     g = tone(g, e) * e.misc.w; if (e.place.y > 0.003) { g = mix(g, venue(in.pos.xy + push, e, float3(0.25), float3(0.25), sky), e.place.y); }
     float l = dot(g, float3(0.3, 0.59, 0.11)); g = mix(float3(l), g, 1.3); float dark = min(0.96, q.tint.w + 0.26 * smoothstep(0.42, 0.85, l) * (1.0 - t0 * 0.6));
-    g = mix(g, g * q.tint.rgb * 1.15, 0.6); g = g * (1.0 - dark) + q.tint.rgb * (0.03 + 0.05 * (1.0 - dark)) + 0.01; g += (0.5 - in.uv.y) * 0.05;
+    g = mix(g, g * q.tint.rgb * 1.15, 0.6); g = g * (1.0 - dark) + q.tint.rgb * 0.018; g += (0.5 - in.uv.y) * 0.025;
     float3 c = g;
     if (kind == 8) {   // a real opening: what you see through it depends on where you stand
         float3 w = at + rd * (0.045 / max(0.05, -rd.z)); float wd = box(float2(w.x, -w.y), size * 0.5 - 0.004, max(0.004, rad - 0.004));
@@ -395,7 +397,7 @@ static float4 quadC(VOut in, constant Eye& e, constant Quad& q, texture2d<float>
     }
     float2 up = nn, ld = normalize(float2(-0.5, -1.0)); float rim = smoothstep(-0.0016, -0.0004, d); float sp = pow(max(dot(up, ld), 0.0), 2.0) + 0.55 * pow(max(dot(up, -ld), 0.0), 3.0);
     float glow = smoothstep(-0.011, 0.0, d) * (1.0 - rim);
-    c += (rim * (0.07 + 0.72 * sp) * 0.8 + glow * (0.015 + 0.13 * sp)) * (kind == 8 ? 0.9 : q.extra.x) + q.look.y * 0.06;
+    c += (rim * (0.2 + 0.68 * sp) * 0.8 + glow * (0.012 + 0.15 * sp)) * (kind == 8 ? 0.9 : q.extra.x) + q.look.y * 0.06;
     return float4(c * a * fade, a * fade);
 }
 

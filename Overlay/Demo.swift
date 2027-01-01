@@ -25,7 +25,8 @@ extension Stage {
     private func demoScene(_ s: String) {
         note = "Ideas for the desk\nWrite the opening paragraph"
         switch s {
-        case "controls": show("clock", true); toggleCenter()
+        case "controls": show("notes", true); toggleCenter()
+        case "controls2": gfxFilm(); show("film", true); player.pause(); toggleCenter()
         case "web": browser.open("https://en.wikipedia.org/wiki/Saturn"); show("web", true)
         case "webstart": show("web", true)
         case "lake": set.place = 1; gfxFilm(); show("film", true); cinema()
@@ -64,9 +65,9 @@ extension Stage {
         film3D = 1; filmStill = c.makeImage().flatMap { gfx.texture(of: $0) }; by["film"]!.mediaAspect = 16 / 9
     }
     private func demoHand(_ s: String) -> (V3, Bool, Bool)? {
-        func on(_ p: Panel, _ x: Float, _ y: Float) -> V3 { let k = p.id == "center" ? Float(1.15) : p.scale * set.windowSize / 10; return simd_normalize(M4(at: p.pos, facing: p.facing).move(V3(x * p.w * k, y * p.h * k, 0))) }
+        func on(_ p: Panel, _ x: Float, _ y: Float) -> V3 { let k = p.id == "center" ? Float(1) : p.scale * set.windowSize / 10; return simd_normalize(M4(at: p.pos, facing: p.facing).move(V3(x * p.w * k, y * p.h * k, 0))) }
         switch s {
-        case "controls": return (on(by["center"]!, 0.36, -0.1), false, false)
+        case "controls", "controls2": return (on(by["center"]!, 0.13, 0.08), false, false)
         case "palm": return (simd_normalize(V3(0.12, -0.12, -1)), false, true)
         case "windows": return (simd_normalize(M4(at: by["notes"]!.pos, facing: by["notes"]!.facing).move(V3(0, -by["notes"]!.h * set.windowSize / 20 - 0.043, 0))), false, false)
         case "keys": return (on(by["keys"]!, 0.1, 0.1), false, false)

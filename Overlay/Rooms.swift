@@ -65,7 +65,7 @@ extension Stage {
             p.text("Photos: P. Horálek/ESO, T. Matsopoulos/ESO (CC BY 4.0), NASA/JPL-Caltech/MSSS/ASU. Planets: Solar System Scope (CC BY 4.0)", 56, p.h - 68, 23, .regular, p.soft, max: p.w - 112)
         }
         let setup = Panel("setup", "Setup", 0.6, 0.43, px: 1200); setup.home = V2(0, 0.05); setup.dist = 1.15; setup.fixedShape = true; add(setup) { [weak self] p in self?.drawSetup(p) }
-        let ctr = Panel("center", "Controls", 0.34, 0.475, px: 1000); ctr.fixedShape = true; ctr.corner = 0.05; add(ctr) { [weak self] p in self?.drawCenter(p) }
+        let ctr = Panel("center", "Controls", 0.3, 0.404, px: 840); ctr.fixedShape = true; ctr.corner = 0.048; add(ctr) { [weak self] p in self?.drawCenter(p) }
         let cap = Panel("caption", "Captions", 0.62, 0.11, px: 1240); cap.home = V2(0, -0.3); cap.dist = 1.2; cap.corner = 0.03; cap.fixedShape = true; add(cap) { [weak self] p in self?.drawCaption(p) }
         let board = Panel("board", "Write", 0.95, 0.56, px: 1330); board.home = V2(0, 0.06); board.dist = 0.95; board.corner = 0.02; board.fixedShape = true; add(board) { [weak self] p in self?.drawBoard(p) }
         board.onOpen = { [weak self] in self?.show("boardbar", true) }; board.onClose = { [weak self] in self?.show("boardbar", false) }
