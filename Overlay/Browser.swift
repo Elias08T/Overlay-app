@@ -4,11 +4,13 @@ import Metal
 /// A real web browser. It lives behind the 3D picture, and its page is copied onto a floating window.
 @MainActor final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     let web: WKWebView
-    private let canvas: Canvas
+    private let page: PageCopy
     private var busy = false, last = 0.0
     var onChange: (() -> Void)?, onFile: ((URL) -> Void)?
     private var saving: [ObjectIdentifier: URL] = [:]
-    var texture: MTLTexture? { canvas.texture }
+    private(set) var texture: MTLTexture?
+    /// when you last touched the page, so it's copied quickly while you use it and gently while you read
+    private var used = 0.0
     static let size = CGSize(width: 1180, height: 700)
     static let start: [(String, String, String)] = [("YouTube", "play.rectangle", "https://m.youtube.com"), ("Google", "magnifyingglass", "https://www.google.com"), ("Gmail", "envelope", "https://mail.google.com"), ("Calendar", "calendar", "https://calendar.google.com"), ("Docs", "doc.text", "https://docs.google.com"), ("Notion", "square.grid.2x2", "https://www.notion.so"), ("GitHub", "chevron.left.forwardslash.chevron.right", "https://github.com"), ("Discord", "bubble.left.and.bubble.right", "https://discord.com/app"), ("Instagram", "camera", "https://www.instagram.com")]
 
@@ -18,7 +20,7 @@ import Metal
         c.mediaTypesRequiringUserActionForPlayback = []
         c.defaultWebpagePreferences.preferredContentMode = .desktop
         web = WKWebView(frame: CGRect(origin: .zero, size: Browser.size), configuration: c)
-        canvas = Canvas(device: device, queue: queue)
+        page = PageCopy(device: device, queue: queue)
         super.init()
         web.navigationDelegate = self; web.uiDelegate = self
         web.customUserAgent = "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
@@ -34,22 +36,20 @@ import Metal
         }
         if let u { web.load(URLRequest(url: u)) }
     }
-    /// copies the page to the window, as often as it can without slowing the picture
+    /// Copies the page to the window. Only the snapshot itself happens here. The rest is done off to the side, so your hands stay smooth.
     func copy(now: Double) {
-        guard !busy, web.url != nil, now - last > 1 / 20 else { return }
+        guard !busy, web.url != nil, now - last > (now - used < 2 ? 1 / 30 : 1 / 15) else { return }
         busy = true; last = now
         let c = WKSnapshotConfiguration(); c.afterScreenUpdates = false
-        c.snapshotWidth = NSNumber(value: 800)
+        c.snapshotWidth = NSNumber(value: 1600 / Double(max(1, web.traitCollection.displayScale)))
         web.takeSnapshot(with: c) { [weak self] i, _ in
-            guard let self else { return }
-            self.busy = false
-            guard let i else { return }
-            self.canvas.draw(width: 1600, height: Int(1600 * i.size.height / max(1, i.size.width))) { _ in i.draw(in: CGRect(x: 0, y: 0, width: self.canvas.width, height: self.canvas.height)) }
+            guard let self, let g = i?.cgImage else { self?.busy = false; return }
+            self.page.copy(g) { t in DispatchQueue.main.async { if let t { self.texture = t }; self.busy = false } }
         }
     }
     private func run(_ js: String) { web.evaluateJavaScript(js, completionHandler: nil) }
     func tap(_ u: V2) {
-        let x = Double(u.x), y = Double(u.y)
+        let x = Double(u.x), y = Double(u.y); used = CACurrentMediaTime()
         run("""
         (()=>{const x=\(x)*innerWidth,y=\(y)*innerHeight;let e=document.elementFromPoint(x,y);while(e&&e.tagName==='IFRAME'){try{const r=e.getBoundingClientRect(),n=e.contentDocument.elementFromPoint(x-r.left,y-r.top);if(!n)break;e=n}catch(_){break}}if(!e)return;
         const o={bubbles:true,cancelable:true,composed:true,clientX:x,clientY:y,view:window,pointerId:1,isPrimary:true,button:0};
@@ -58,6 +58,7 @@ import Metal
         """)
     }
     func scroll(_ d: V2, at u: V2) {
+        used = CACurrentMediaTime()
         // a 3D page gets a real drag, any other page scrolls
         run("""
         (()=>{const X=\(u.x)*innerWidth,Y=\(u.y)*innerHeight,c=document.elementFromPoint(X,Y);if(c&&c.tagName==='CANVAS'){const w=window,s=(t,b)=>{const o={bubbles:true,cancelable:true,composed:true,clientX:w.__ox,clientY:w.__oy,movementX:\(-d.x)*innerWidth,movementY:\(-d.y)*innerHeight,view:w,pointerId:1,isPrimary:true,pointerType:'mouse',button:t==='move'?-1:0,buttons:b};c.dispatchEvent(new PointerEvent('pointer'+t,o));c.dispatchEvent(new MouseEvent('mouse'+t,{...o,button:0}))};
@@ -104,4 +105,27 @@ import Metal
     func downloadDidFinish(_ d: WKDownload) { if let u = saving.removeValue(forKey: ObjectIdentifier(d)) { onFile?(u) } }
     func webView(_ w: WKWebView, didCommit n: WKNavigation!) { onChange?() }
     func webView(_ w: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures f: WKWindowFeatures) -> WKWebView? { if let u = a.request.url, u.scheme == "https" { w.load(URLRequest(url: u)) }; return nil }
+}
+
+/// Turns page pictures into textures on its own queue, taking turns between two so you never see one half drawn.
+final class PageCopy {
+    private let device: MTLDevice, queue: MTLCommandQueue, line = DispatchQueue(label: "page", qos: .userInitiated)
+    private var ctx: CGContext?, two: [MTLTexture] = [], turn = 0
+    init(device: MTLDevice, queue: MTLCommandQueue) { self.device = device; self.queue = queue }
+    func copy(_ g: CGImage, _ done: @escaping (MTLTexture?) -> Void) {
+        line.async { [self] in
+            let w = min(2048, g.width), h = max(8, g.height * w / max(1, g.width))
+            if two.isEmpty || two[0].width != w || two[0].height != h {
+                ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+                let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: true); d.usage = .shaderRead
+                two = (0..<2).compactMap { _ in device.makeTexture(descriptor: d) }
+            }
+            guard let c = ctx, let m = c.data, two.count == 2 else { done(nil); return }
+            c.draw(g, in: CGRect(x: 0, y: 0, width: w, height: h))
+            turn = 1 - turn; let t = two[turn]
+            t.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: m, bytesPerRow: w * 4)
+            guard let b = queue.makeCommandBuffer(), let e = b.makeBlitCommandEncoder() else { done(t); return }
+            e.generateMipmaps(for: t); e.endEncoding(); b.addCompletedHandler { _ in done(t) }; b.commit()
+        }
+    }
 }
