@@ -7,7 +7,7 @@ extension Stage {
 
     func build() {
         // browser: the page, with its bar above
-        let web = Panel("web", "Browser", 1.02, 0.605, px: 1400); web.home = V2(0, 0.04); web.dist = 1.3; web.corner = 0.018; web.fixedShape = true
+        let web = Panel("web", "Browser", 1.02, 0.605, px: 1400); web.home = V2(0, 0.04); web.dist = 1.52; web.corner = 0.018; web.fixedShape = true
         add(web) { [weak self] p in self?.drawWebStart(p) }
         web.onOpen = { [weak self] in guard let self else { return }; self.by["web"]!.isMedia = !self.browser.home; self.typingTo = self.browser.home ? "webbar" : "web"; self.show("webbar", true) }
         web.onClose = { [weak self] in self?.show("webbar", false); if self?.typingTo.hasPrefix("web") == true { self?.typingTo = "notes" } }
@@ -17,7 +17,7 @@ extension Stage {
         let bar = Panel("webbar", "Address", 1.0, 0.075, px: 1560); bar.home = V2(0, 0.34); bar.dist = 1.25; bar.corner = 0.037; bar.fixedShape = true
         add(bar) { [weak self] p in self?.drawWebBar(p) }
 
-        let cl = Panel("claude", "Claude", 1.02, 0.605, px: 1400); cl.home = V2(0, 0.05); cl.dist = 1.3; cl.corner = 0.018; cl.fixedShape = true
+        let cl = Panel("claude", "Claude", 1.02, 0.605, px: 1400); cl.home = V2(0, 0.05); cl.dist = 1.52; cl.corner = 0.018; cl.fixedShape = true
         add(cl) { p in p.text("Opening Claude", p.w / 2, p.h / 2, 48, .light, align: 1) }
         cl.onOpen = { [weak self] in guard let self else { return }; if self.claude.web.url == nil { self.claude.go("https://claude.ai/new") }; self.typingTo = "claude"; self.show("claudebar", true) }
         cl.onClose = { [weak self] in self?.show("claudebar", false); if self?.typingTo == "claude" { self?.typingTo = "notes" } }
@@ -94,7 +94,7 @@ extension Stage {
             self.laptop.point(q, now: CACurrentMediaTime(), force: down != held)
             if down != held { held = down; self.laptop.press(down) }
         }
-        let film = Panel("film", "Video", 0.98, 0.55, px: 1000); film.home = V2(0, 0.06); film.dist = 1.45; film.corner = 0.016; film.isMedia = true
+        let film = Panel("film", "Video", 0.98, 0.55, px: 1000); film.home = V2(0, 0.06); film.dist = 1.52; film.corner = 0.016; film.isMedia = true
         add(film) { [weak self] p in p.text(self?.playerOut == nil ? "No video yet" : "Loading", p.w / 2, p.h * 0.45, 46, .medium, align: 1); p.text("Add one from the start screen.", p.w / 2, p.h * 0.55, 30, .regular, p.soft, align: 1) }
         film.fixedShape = true; film.onOpen = { [weak self] in self?.player.play(); self?.show("filmbar", true) }; film.onClose = { [weak self] in self?.keepPlace(); self?.player.pause(); self?.show("filmbar", false) }
         film.onTap = { [weak self] _ in guard let q = self?.player else { return }; q.rate > 0 ? q.pause() : q.play() }

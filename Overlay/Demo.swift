@@ -29,6 +29,8 @@ extension Stage {
         case "controls2": gfxFilm(); show("film", true); player.pause(); toggleCenter()
         case "web": browser.open("https://en.wikipedia.org/wiki/Saturn"); show("web", true)
         case "home": show("home", true)
+        case "gfn": browser.open("https://play.geforcenow.com"); show("web", true)
+        case "xbox": browser.open("https://www.xbox.com/play/games/fortnite/BT5P2X999VH2"); show("web", true)
         case "webstart": show("web", true)
         case "lake": set.place = 1; gfxFilm(); show("film", true); cinema()
         case "stars": set.place = 2; gfxFilm(); show("film", true); cinema()
