@@ -1,0 +1,6 @@
+Overlay.xcodeproj
+out
+Payload
+*.ipa
+build.log
+.DS_Store

@@ -1,0 +1,60 @@
+import UIKit
+import Metal
+import simd
+
+/// A floating window. Sizes are in metres, and px says how finely it is drawn.
+final class Panel {
+    let id: String, title: String
+    var w: Float, h: Float
+    let w0: Float, h0: Float, px: Float
+    var pos = V3(0, 0, -1.2), shownPos = V3(0, 0, -1.2), facing = V3(0, 0, 0)
+    var scale: Float = 1, open = false, fade: Float = 0, corner: Float = 0.035
+    var canvas: Canvas?, hits: [Hit] = []
+    var media: MTLTexture?, mediaAspect: Float = 1.78, isMedia = false, isPlanet = false, isDock = false, fixedShape = false, fastPress = false
+    var zoom: Float = 1, pan = V2(0.5, 0.5)
+    /// the button that was just pressed, and how brightly it still glows
+    var hitRect = CGRect.zero, flash: Float = 0
+    var hover: CGRect?, hoverGlow: Float = 0, hoverRect = CGRect.zero, hot = false, barHot = false, cornerHot = false, cornerGlow: Float = 0, closeGlow: Float = 0
+    var spin: Float = 0
+    /// a small spring when it opens
+    var pop: Float = 0.86, popSpeed: Float = 0
+    var paint: ((Pen) -> Void)?
+    var home = V2(0, 0.05), dist: Float = 1.25
+    var onOpen: (() -> Void)?, onClose: (() -> Void)?
+    /// pointer inside, 0...1 from the top left; for windows that take a live pointer
+    var onPointer: ((V2, Bool) -> Void)?
+    var onScroll: ((V2) -> Void)?
+    var onTap: ((V2) -> Void)?
+
+    init(_ id: String, _ title: String, _ w: Float, _ h: Float, px: Float = 1000) {
+        self.id = id; self.title = title; self.w = w; self.h = h; w0 = w; h0 = h; self.px = px
+    }
+    /// the wall it is stuck to, where on that wall, and its size before
+    var wall: UUID?, onWall = V3(0, 0, 0), up = V3(0, 1, 0), freeScale: Float = 1, freeDist: Float = 1.25
+    var model: M4 { M4(at: shownPos, facing: facing, up: up) }
+    var pxPerMetre: Float { px / w0 }
+
+    func repaint(_ s: Settings) {
+        guard let c = canvas, let paint else { return }
+        // the palm panel is always readable, whatever you did to the colors and sizes
+        var s = s; if id == "center" { s.textColor = 0; s.buttonColor = 0; s.font = 0; s.buttonFill = 0; if s.accentColor == 10 { s.accentColor = 6 } }
+        let pw = Int(w * pxPerMetre), ph = Int(h * pxPerMetre)
+        c.draw(width: pw, height: ph) { ctx in
+            let pen = Pen(ctx, CGFloat(c.width), CGFloat(c.height), s)
+            paint(pen)
+            self.hits = pen.hits
+        }
+    }
+    /// the button at a spot, forgiving of a near miss
+    func button(at u: V2) -> Hit? {
+        guard let c = canvas else { return nil }
+        let x = CGFloat(u.x) * CGFloat(c.width), y = CGFloat(u.y) * CGFloat(c.height)
+        var best: Hit?, reach: CGFloat = 36
+        for b in hits.reversed() {
+            let dx = max(b.rect.minX - x, 0, x - b.rect.maxX), dy = max(b.rect.minY - y, 0, y - b.rect.maxY), d = (dx * dx + dy * dy).squareRoot()
+            if d == 0 { return b }
+            if d < reach { reach = d; best = b }
+        }
+        return best
+    }
+}

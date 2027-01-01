@@ -1,0 +1,839 @@
+import UIKit
+import MetalKit
+import AVFoundation
+import PhotosUI
+import UniformTypeIdentifiers
+import ImageIO
+import simd
+
+final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDelegate, UIDocumentPickerDelegate, UIGestureRecognizerDelegate {
+    var set = Settings.load() { didSet { dirtySettings = true } }
+    private var dirtySettings = false
+    let mtk = MTKView()
+    var gfx: Renderer!
+    let camera = Camera(), reader = HandReader()
+    let hands = [Hand(), Hand()], pad = Hand()
+    var padSeen = -10.0, padHeld = [false, false, false, false], padPlays = false
+    var panels: [Panel] = [], by: [String: Panel] = [:]
+    var browser: Browser!, claude: Browser!, laptop: Laptop!, day = Day()
+    let voice = Voice(), sound = Ticks()
+    var split = false, ready = false
+    var head = M4(at: V3(0, 0, 0)), last = 0.0, fps: Float = 60, handLag: Float = 0
+    // notes and typing
+    var note = UserDefaults.standard.string(forKey: "note") ?? "", caps = true, symbols = false
+    var typingTo = "notes"
+    // clock
+    var timerEnds: Double?, timerLength = 300.0
+    // settings window
+    var tab = 0, saving = false, pick = 0
+    // photos and video
+    var photos: [URL] = [], photoAt = 0, photoThumb: UIImage?, around = false
+    let player = AVPlayer(); var playerOut: AVPlayerItemVideoOutput?, playerTex: (MTLTexture, CVMetalTexture)?
+    var toldDark = -100.0
+    let tapper = UIImpactFeedbackGenerator(style: .light)
+    // space
+    var spaceFor = -1, cinemaOn = false, before: (V3, Float)?, cinemaId = ""
+    // writing in the air
+    var inks: [Ink] = [], strokes: [Stroke] = [], inkColor = 0, inkWidth: Float = 12, pencil = false, inkDown = false, inkDirty = false, inkAt = 0.0, quiet = false, palmsAt: Double?
+    weak var inkHand: Hand?
+    var sumAt = 0, reading = false
+    // the palm panel
+    var handsOff = false, captions = false, centerSeen = 0.0, lastTouch = -1, spread: [(String, V3, Float)] = [], heardNow = "", heardAt = 0.0
+    var helloAt: Double?, helloFrom = M4(at: V3(0, 0, 0)), helloArt: [Canvas] = [], tracing = false
+    var setupStep = 0, practice = 0, greeted = false, afterSetup: [String] = []
+    var going: Int?, planetAt = 0, say = ("", "", ""), bannerEnds: Double?, boxSince: Double?, boxDone = false, boxSize = V2(0, 0), boxFrom = V3(0, 0, 0), warned = false, dockMoves = false
+    // palm menu
+    var chipAt = [V3](repeating: V3(0, 0, -1), count: 4), chipFade: Float = 0
+    var arc: Canvas!
+    // lens switching
+    var dim: Float = 0, movingSince: Double?, stillSince: Double?, lensBlack = 0.0
+    private let sheet = UIStackView(), info = UILabel()
+    private var clockTick = 0
+
+    override var prefersHomeIndicatorAutoHidden: Bool { true }
+    override var prefersStatusBarHidden: Bool { true }
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask { .landscape }
+    override var canBecomeFirstResponder: Bool { true }
+
+    // MARK: start
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .black
+        mtk.frame = view.bounds; mtk.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        guard let g = Renderer(view: mtk) else { info.text = "This phone can't run the graphics."; return }
+        gfx = g
+        browser = Browser(device: g.device, queue: g.queue); claude = Browser(device: g.device, queue: g.queue); laptop = Laptop(device: g.device, queue: g.queue)
+        view.addSubview(claude.web); view.addSubview(browser.web); view.addSubview(mtk)
+        mtk.delegate = self; mtk.preferredFramesPerSecond = 60; mtk.contentScaleFactor = min(UIScreen.main.scale, 2.6)
+        helloArt = (0..<2).map { _ in Canvas(device: g.device, queue: g.queue) }
+        arc = Canvas(device: g.device, queue: g.queue)
+        build(); listenForPads(); loadInk(); drawChips(); loadPhotos(); start()
+        browser.onChange = { [weak self] in self?.by["web"]?.isMedia = self?.browser.web.url != nil; self?.redraw("webbar") }
+        for b in [browser!, claude!] { b.onFile = { [weak self] u in self?.gotFile(u) } }
+        claude.onChange = { [weak self] in self?.by["claude"]?.isMedia = self?.claude.web.url != nil; self?.redraw("claudebar") }
+        day.onChange = { [weak self] in self?.redraw("today") }
+        laptop.onChange = { [weak self] in guard let self else { return }; self.redraw("laptop"); self.banner("laptopcomputer", self.laptop.connected ? "Laptop connected" : "Laptop disconnected", "") }
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        // other apps keep playing, so a voice call with Claude can go on behind this
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: .mixWithOthers)
+        voice.onState = { [weak self] in if self?.voice.on == false { self?.captions = false }; self?.redraw("keys"); self?.redraw("fit"); self?.redraw("center") }
+        voice.onWords = { [weak self] in if self?.captions == true { self?.showCaption($0) } else { self?.heard($0) } }
+        voice.onPart = { [weak self] in self?.showCaption($0) }
+        camera.onShot = { [weak self] s in guard let self else { return }; self.reader.read(s, flipped: self.camera.flipped) }
+        reader.onHands = { [weak self] in self?.gotHands($0, $1) }
+        restoreWindows()
+        _ = NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.saveWindows(); self?.camera.stop() } }
+        _ = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.startCamera() } }
+        let t = UITapGestureRecognizer(target: self, action: #selector(twice)); t.numberOfTapsRequired = 2; t.delegate = self; mtk.addGestureRecognizer(t)
+    }
+    override func viewDidAppear(_ a: Bool) { super.viewDidAppear(a); becomeFirstResponder(); UIApplication.shared.isIdleTimerDisabled = true; turned(); startCamera() }
+    override func viewDidLayoutSubviews() { super.viewDidLayoutSubviews(); turned() }
+    private func turned() { if let o = view.window?.windowScene?.interfaceOrientation { camera.flipped = o == .landscapeLeft } }
+    private func startCamera() {
+        AVCaptureDevice.requestAccess(for: .video) { ok in
+            DispatchQueue.main.async {
+                if ok { self.camera.start(self.set.lens == 1 && self.camera.hasWide ? .wide : .walk) }
+                else { self.info.text = "The camera is off for Overlay. Turn it on in Settings, Apps, Overlay." }
+            }
+        }
+    }
+    private func start() {
+        sheet.axis = .vertical; sheet.spacing = 12; sheet.alignment = .leading; sheet.translatesAutoresizingMaskIntoConstraints = false
+        let name = UILabel(); name.text = "Overlay"; name.font = .systemFont(ofSize: 38, weight: .medium); name.textColor = .white
+        info.numberOfLines = 0; info.font = .systemFont(ofSize: 15); info.textColor = UIColor(white: 1, alpha: 0.75)
+        info.text = "The dot follows your hand, wherever you hold it. Pinch to press.\nLook around slowly first so it can learn your walls. Start sitting down. Walk only in a clear room, away from stairs. Double tap the screen to come back here."
+        let row = UIStackView(arrangedSubviews: [pillButton("Put it in the viewer", true, #selector(enter)), pillButton("Add photos or a video", false, #selector(addPhotos)), pillButton("Add a 3D file", false, #selector(addSolid))]); row.spacing = 10
+        sheet.addArrangedSubview(name); sheet.addArrangedSubview(info); sheet.addArrangedSubview(row)
+        view.addSubview(sheet)
+        NSLayoutConstraint.activate([sheet.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 24), sheet.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -18), sheet.widthAnchor.constraint(lessThanOrEqualToConstant: 720)])
+    }
+    private func pillButton(_ t: String, _ main: Bool, _ s: Selector) -> UIButton {
+        var c = main ? UIButton.Configuration.filled() : UIButton.Configuration.gray()
+        c.title = t; c.cornerStyle = .capsule; c.baseBackgroundColor = main ? .white : UIColor(white: 1, alpha: 0.16); c.baseForegroundColor = main ? .black : .white
+        c.contentInsets = NSDirectionalEdgeInsets(top: 12, leading: 22, bottom: 12, trailing: 22)
+        let b = UIButton(configuration: c); b.addTarget(self, action: s, for: .touchUpInside); return b
+    }
+    @objc private func enter() { split = true; sheet.isHidden = true; becomeFirstResponder(); greet() }
+    @objc private func twice() { split.toggle(); sheet.isHidden = split; becomeFirstResponder() }
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive t: UITouch) -> Bool { true }
+
+    // MARK: windows
+    func add(_ p: Panel, _ paint: ((Pen) -> Void)? = nil) { p.paint = paint; if paint != nil { p.canvas = Canvas(device: gfx.device, queue: gfx.queue) }; panels.append(p); by[p.id] = p }
+    func redraw(_ id: String) { if let p = by[id], p.open || p.isDock { p.repaint(set) } }
+    func redrawAll() { for p in panels where p.open || p.isDock { p.repaint(set) } }
+    func tick(_ k: Ticks.Kind) { sound.play(k, volume: set.sounds / 5) }
+
+    func show(_ id: String, _ on: Bool? = nil) {
+        guard let p = by[id] else { return }
+        let v = on ?? !p.open; if v == p.open { return }
+        p.open = v
+        if v { place(p); p.repaint(set); p.onOpen?() } else { p.onClose?() }
+        redraw("dock"); tick(v ? .open : .close); saveWindows()
+    }
+    /// puts a window in front of where you face now
+    func place(_ p: Panel) {
+        let f = angles(head.forward)
+        free(p); p.pos = head.position + direction(f.yaw + p.home.x, clamp(p.home.y, -1, 1)) * p.dist; p.shownPos = p.pos; p.facing = head.position
+    }
+    func recenter() {
+        let o = panels.filter { $0.open && !$0.isDock && $0.wall == nil }; let y = angles(head.forward).yaw
+        if !o.isEmpty {
+            var sx: Float = 0, sy: Float = 0
+            let a = o.map { angles(simd_normalize($0.pos - head.position)) }
+            for q in a { sx += sinf(q.yaw); sy += cosf(q.yaw) }
+            let mid = atan2f(sx, sy)
+            for (i, p) in o.enumerated() {
+                let d = clamp(simd_length(p.pos - head.position), 0.8, 1.6)
+                p.pos = head.position + direction(y + clamp(wrap(a[i].yaw - mid), -0.75, 0.75), clamp(a[i].pitch, -0.3, 0.35)) * d; p.facing = head.position
+            }
+        }
+        by["dock"]?.home.x = y; tick(.big)
+    }
+    // MARK: real walls
+    func free(_ p: Panel) { p.wall = nil; p.up = V3(0, 1, 0) }
+    private func wall(_ d: V3) -> (Wall, Float)? {
+        guard set.walls else { return nil }
+        return camera.walls().compactMap { w in w.hit(head.position, d).map { (w, $0) } }.min { $0.1 < $1.1 }
+    }
+    /// lays a window flat on a real wall or ceiling
+    private func stick(_ p: Panel, _ w: Wall, _ d: V3, _ t: Float) {
+        let n = w.normal; p.wall = w.id; p.onWall = w.place.inverse.move(head.position + d * t + n * 0.012)
+        p.pos = w.place.move(p.onWall); p.facing = p.pos + n
+        if w.ceiling { let f = head.forward; p.up = simd_normalize(V3(-f.x, 0.001, -f.z)) } else { p.up = V3(0, 1, 0) }
+    }
+    /// a quick pinch on the bar sends the window to the wall behind it, and brings it back
+    func toWall(_ p: Panel) {
+        if p.wall != nil { let d = simd_normalize(p.pos - head.position); free(p); p.scale = p.freeScale; p.pos = head.position + d * p.freeDist; p.facing = head.position; tick(.close); return }
+        let r = p.pos - head.position, d = simd_normalize(r)
+        guard let (w, t) = wall(d) else { banner("square.dashed", camera.lensNow == .wide ? "Walls need the Walk lens" : "No wall found there yet", camera.lensNow == .wide ? "Change it in Settings, Room." : "Look around the room slowly, then try again."); return }
+        p.freeScale = p.scale; p.freeDist = simd_length(r)
+        p.scale = clamp(p.scale * t / max(0.3, p.freeDist), 0.4, 5); stick(p, w, d, t); tick(.open)
+    }
+    private var hidden: [String] = []
+    func hideAll() {
+        quiet = true; defer { quiet = false }
+        let o = panels.filter { $0.open && !$0.isDock && $0.id != "center" && $0.id != "caption" }.map { $0.id }
+        if o.isEmpty { (hidden.isEmpty ? ["clock"] : hidden).forEach { show($0, true) } } else { hidden = o; o.forEach { show($0, false) } }
+    }
+    func states() -> [WindowState] {
+        let f = angles(head.forward).yaw
+        return panels.filter { $0.open && !$0.isDock && !["fit", "guide", "banner", "setup", "center", "caption", "board", "boardbar"].contains($0.id) }.map { p in
+            let r = p.pos - head.position, a = angles(simd_normalize(r))
+            return WindowState(id: p.id, x: p.wall == nil ? simd_length(r) : p.freeDist, y: 0, z: 0, yaw: wrap(a.yaw - f), pitch: a.pitch, scale: p.wall == nil ? p.scale : p.freeScale, w: p.w, h: p.h)
+        }
+    }
+    func use(_ w: [WindowState]) {
+        quiet = true; defer { quiet = false }
+        for p in panels where p.open && !p.isDock && p.id != "fit" && !w.contains(where: { $0.id == p.id }) { show(p.id, false) }
+        let f = angles(head.forward).yaw
+        for s in w {
+            guard let p = by[s.id] else { continue }
+            if !p.fixedShape { p.w = s.w; p.h = s.h }
+            if s.id != "model" { p.scale = s.scale }; if !p.open { show(s.id, true) }; free(p)
+            p.pos = head.position + direction(f + s.yaw, s.pitch) * s.x; p.shownPos = p.pos; p.facing = head.position; p.repaint(set)
+        }
+    }
+    func saveWindows() { if ready, by["setup"]?.open != true, let d = try? JSONEncoder().encode(states()) { UserDefaults.standard.set(d, forKey: "windows") } }
+    private var pendingWindows: [WindowState]?
+    private func restoreWindows() {
+        if let d = UserDefaults.standard.data(forKey: "windows"), let w = try? JSONDecoder().decode([WindowState].self, from: d), !w.isEmpty { pendingWindows = w }
+        else { pendingWindows = [WindowState(id: "clock", x: 1.25, y: 0, z: 0, yaw: 0.34, pitch: 0.09, scale: 1, w: 0.36, h: 0.27), WindowState(id: "planet", x: 1.1, y: 0, z: 0, yaw: -0.34, pitch: 0.04, scale: 1, w: 0.34, h: 0.34)] }
+    }
+    func saveLayout(_ n: Int) { if let d = try? JSONEncoder().encode(Layout(settings: set, windows: states())) { UserDefaults.standard.set(d, forKey: "layout\(n)") } }
+    func hasLayout(_ n: Int) -> Bool { UserDefaults.standard.data(forKey: "layout\(n)") != nil }
+    func useLayout(_ n: Int) {
+        guard let d = UserDefaults.standard.data(forKey: "layout\(n)"), let l = try? JSONDecoder().decode(Layout.self, from: d) else { return }
+        let lens = set.lens; set = l.settings; set.lens = lens; use(l.windows); drawChips(); redrawAll()
+    }
+
+    // MARK: actions you can put on a finger, the dock or your voice
+    static let actions: [(String, String, String)] = [("web", "Browser", "globe"), ("claude", "Claude", "sparkle"), ("laptop", "Laptop", "laptopcomputer"), ("notes", "Notes", "text.alignleft"), ("photo", "Photos", "photo"), ("film", "Video", "play.rectangle"), ("today", "Today", "calendar"), ("clock", "Clock", "clock"), ("places", "Places", "globe.americas"), ("keys", "Keyboard", "keyboard"), ("fit", "Settings", "slider.horizontal.3"), ("planet", "Planet", "circle.dashed.inset.filled"), ("hide", "Hide all", "eye.slash"), ("center", "Recenter", "scope"), ("lens", "Walk or wide", "camera.aperture"), ("talk", "Talk", "mic"), ("show", "Show Claude", "viewfinder"), ("around", "Photo 360", "pano"), ("lay1", "Layout 1", "1.square"), ("lay2", "Layout 2", "2.square"), ("zoom", "Zoom", "plus.magnifyingglass"), ("model", "3D print", "cube"), ("captions", "Captions", "captions.bubble"), ("all", "See all", "rectangle.3.group"), ("rest", "Hands off", "hand.raised.slash"), ("portal", "Portal", "circle.hexagongrid"), ("cinema", "Cinema", "popcorn"), ("board", "Write", "pencil.and.scribble"), ("fix", "Fix my screen", "arrow.counterclockwise"), ("none", "Nothing", "minus")]
+    func act(_ a: String) {
+        switch a {
+        case "hide": hideAll()
+        case "center": recenter()
+        case "lens": set.lens = camera.lensNow == .walk ? 1 : 0; change(to: camera.lensNow == .walk ? .wide : .walk)
+        case "talk": voice.toggle()
+        case "around": setAround(!around)
+        case "show": showClaude()
+        case "cinema": cinema()
+        case "fix": rescue()
+        case "all": seeAll()
+        case "rest": handsOff.toggle(); tick(.big)
+        case "captions": captions.toggle(); if captions != voice.on { voice.toggle() }
+        case "lay1": useLayout(1)
+        case "lay2": useLayout(2)
+        case "none": break
+        default: show(a)
+        }
+    }
+    func change(to l: Lens) {
+        if l == .wide && !camera.hasWide { return }
+        if l == camera.lensNow { return }
+        saveWindows(); lensBlack = CACurrentMediaTime(); tick(.big); camera.start(l); redraw("fit")
+    }
+    func heard(_ t: String) {
+        let l = t.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: " .,!?"))
+        let words = l.split(separator: " ").map(String.init)
+        func named(_ s: String) -> String? { Stage.actions.first { s.contains($0.1.lowercased()) || s.contains($0.0) }?.0 }
+        if words.count <= 5 {
+            if l.contains("recenter") || l.contains("re-center") || l == "center" { recenter(); return }
+            if l.contains("fix my screen") || l.contains("fix the screen") { rescue(); return }
+            if l.contains("hide all") || l.contains("hide everything") || l.contains("show everything") { hideAll(); return }
+            if l.hasPrefix("layout") || l.contains("layout") { for (n, k) in [(1, "one"), (2, "two"), (3, "three")] where l.contains(k) || l.contains("\(n)") { useLayout(n); return } }
+            if l.contains("stop listening") { voice.stop(); return }
+            if let f = words.first, ["open", "show"].contains(f), let n = named(l) { ["hide", "center", "lens", "talk", "around", "show", "all", "rest", "captions", "fix", "cinema"].contains(n) ? act(n) : show(n, true); return }
+            if let f = words.first, ["close", "hide"].contains(f), let n = named(l) { show(n, false); return }
+        }
+        if l.contains("show claude"), words.count <= 6 { showClaude(); return }
+        if l.hasPrefix("search for ") || l.hasPrefix("search ") { show("web", true); browser.go(String(t.dropFirst(l.hasPrefix("search for ") ? 11 : 7))); return }
+        if by["notes"]!.open || by["keys"]!.open { type(t + " ") }
+    }
+
+    // MARK: typing
+    func type(_ t: String) {
+        switch typingTo {
+        case "web" where by["web"]!.open: browser.type(t)
+        case "claude" where by["claude"]!.open: claude.type(t)
+        case "webbar": typed += t; redraw("webbar")
+        case "laptop" where by["laptop"]!.open: laptop.type(t)
+        default:
+            if !by["notes"]!.open { show("notes", true) }
+            note += t; if caps, t.count == 1 { caps = false }; noteChanged()
+        }
+    }
+    func erase() {
+        switch typingTo {
+        case "web" where by["web"]!.open: browser.erase()
+        case "claude" where by["claude"]!.open: claude.erase()
+        case "webbar": typed = String(typed.dropLast()); redraw("webbar")
+        case "laptop" where by["laptop"]!.open: laptop.key("BACK")
+        default: note = String(note.dropLast()); noteChanged()
+        }
+    }
+    func enterKey() {
+        switch typingTo {
+        case "web" where by["web"]!.open: browser.enter()
+        case "claude" where by["claude"]!.open: claude.enter()
+        case "webbar": browser.go(typed); typed = ""; typingTo = "web"; by["web"]?.isMedia = true; redraw("webbar"); redraw("keys")
+        case "laptop" where by["laptop"]!.open: laptop.key("ENTER")
+        default: note += "\n"; noteChanged()
+        }
+    }
+    var typed = ""
+    private func noteChanged() { UserDefaults.standard.set(note, forKey: "note"); redraw("notes") }
+    override func pressesBegan(_ presses: Swift.Set<UIPress>, with event: UIPressesEvent?) {
+        var used = false
+        for p in presses {
+            guard let k = p.key else { continue }
+            used = true
+            if typingTo == "laptop", by["laptop"]!.open, k.modifierFlags.contains(.control) || k.modifierFlags.contains(.alternate), let c = k.charactersIgnoringModifiers.first, c.isLetter || c.isNumber {
+                laptop.key((k.modifierFlags.contains(.control) ? "CTRL+" : "ALT+") + String(c).uppercased()); continue
+            }
+            if k.modifierFlags.contains(.command) {
+                let n = Int(k.charactersIgnoringModifiers) ?? 0
+                if n >= 1, n <= 9 { act(Stage.actions[n - 1].0) } else if k.charactersIgnoringModifiers == "r" { recenter() } else if k.charactersIgnoringModifiers == "h" { hideAll() }
+                continue
+            }
+            switch k.keyCode {
+            case .keyboardDeleteOrBackspace: erase()
+            case .keyboardReturnOrEnter, .keypadEnter: enterKey()
+            case .keyboardEscape: if typingTo == "laptop" { laptop.key("ESC") } else { show("keys", false) }
+            case .keyboardTab: if typingTo == "laptop" { laptop.key("TAB") } else { type("\t") }
+            case .keyboardUpArrow: arrow("UP"); case .keyboardDownArrow: arrow("DOWN")
+            case .keyboardLeftArrow: arrow("LEFT"); case .keyboardRightArrow: arrow("RIGHT")
+            default: if !k.characters.isEmpty, !k.characters.hasPrefix("UIKey") { type(k.characters) }
+            }
+        }
+        if !used { super.pressesBegan(presses, with: event) }
+    }
+    private func arrow(_ k: String) {
+        if typingTo == "laptop" { laptop.key(k) } else if typingTo == "web" || typingTo == "claude" { (typingTo == "web" ? browser : claude)!.scroll(V2(0, k == "UP" ? -0.3 : k == "DOWN" ? 0.3 : 0), at: V2(0.5, 0.5)) }
+    }
+
+    // MARK: 3D print files
+    var solids: [URL] = [], solidAt = 0, solid: Solid?, cut: Float = 1
+    @objc private func addSolid() {
+        let p = UIDocumentPickerViewController(forOpeningContentTypes: [UTType(filenameExtension: "stl") ?? .data], asCopy: true); p.delegate = self; p.allowsMultipleSelection = true; present(p, animated: true)
+    }
+    func documentPicker(_ c: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        for u in urls where u.pathExtension.lowercased() == "stl" {
+            let to = shelf.appendingPathComponent(u.lastPathComponent); try? FileManager.default.removeItem(at: to); try? FileManager.default.copyItem(at: u, to: to)
+            if !solids.contains(to) { solids.append(to) }; solidAt = solids.firstIndex(of: to) ?? 0
+        }
+        openSolid(show: true)
+    }
+    /// a file downloaded in the browser. 3D files open in your room, anything else is kept in the Files app.
+    func gotFile(_ u: URL) {
+        let to = shelf.appendingPathComponent(u.lastPathComponent); try? FileManager.default.removeItem(at: to); try? FileManager.default.moveItem(at: u, to: to)
+        guard to.pathExtension.lowercased() == "stl" else { banner("arrow.down.circle", "Saved " + to.lastPathComponent, "It's in the Files app, under Overlay."); return }
+        if !solids.contains(to) { solids.append(to) }; solidAt = solids.firstIndex(of: to) ?? 0; openSolid(show: true)
+    }
+    func openSolid(show on: Bool) {
+        guard solids.indices.contains(solidAt) else { return }
+        let u = solids[solidAt], d = gfx.device
+        DispatchQueue.global(qos: .userInitiated).async {
+            let s = SolidReader.read(u, d)
+            DispatchQueue.main.async {
+                guard let s, let p = self.by["model"] else { self.banner("cube", "That file couldn't be read", "It needs to be an STL file."); return }
+                self.solid = s; self.cut = 1; p.w = max(0.03, simd_length(V2(s.size.x, s.size.z))); p.h = max(0.03, s.size.y)
+                // anything big starts small enough to hold
+                p.scale = min(1, 0.45 / max(p.w, p.h)); if on, !p.open { self.show("model", true) }; self.redraw("modelbar")
+            }
+        }
+    }
+    func standOnFloor() {
+        guard let p = by["model"] else { return }
+        guard let y = camera.floor else { banner("square.dashed", "No floor found yet", "Look down at the floor for a moment, then try again."); return }
+        p.pos.y = y + p.h * p.scale / 2
+    }
+
+    // MARK: photos and video
+    private var shelf: URL { FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0] }
+    private func loadPhotos() {
+        let all = (try? FileManager.default.contentsOfDirectory(at: shelf, includingPropertiesForKeys: nil)) ?? []
+        photos = all.filter { $0.pathExtension == "jpg" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+        solids = all.filter { $0.pathExtension.lowercased() == "stl" }.sorted { $0.lastPathComponent < $1.lastPathComponent }; openSolid(show: false)
+        if let v = all.first(where: { $0.lastPathComponent.hasPrefix("video.") }) { useVideo(v) }
+        thumb()
+    }
+    private func thumb() { photoThumb = photos.indices.contains(photoAt) ? UIImage(contentsOfFile: photos[photoAt].path)?.preparingThumbnail(of: fit(photos[photoAt], 1200)) : nil; redraw("photo") }
+    private func fit(_ u: URL, _ m: CGFloat) -> CGSize { let s = UIImage(contentsOfFile: u.path)?.size ?? CGSize(width: 4, height: 3), k = min(1, m / max(s.width, s.height)); return CGSize(width: s.width * k, height: s.height * k) }
+    @objc private func addPhotos() {
+        var c = PHPickerConfiguration(); c.selectionLimit = 12; c.filter = .any(of: [.images, .videos])
+        let p = PHPickerViewController(configuration: c); p.delegate = self; present(p, animated: true)
+    }
+    func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+        picker.dismiss(animated: true); let shelf = self.shelf
+        for r in results {
+            let i = r.itemProvider
+            if i.hasItemConformingToTypeIdentifier("public.movie") {
+                i.loadFileRepresentation(forTypeIdentifier: "public.movie") { u, _ in
+                    guard let u else { return }
+                    let to = shelf.appendingPathComponent("video." + u.pathExtension)
+                    try? FileManager.default.removeItem(at: to); try? FileManager.default.copyItem(at: u, to: to)
+                    DispatchQueue.main.async { self.useVideo(to); self.show("film", true) }
+                }
+            } else if i.canLoadObject(ofClass: UIImage.self) {
+                i.loadObject(ofClass: UIImage.self) { o, _ in
+                    guard let m = o as? UIImage else { return }
+                    // upright, and no larger than the graphics chip likes
+                    let k = min(1, 8000 / max(m.size.width * m.scale, m.size.height * m.scale)), s = CGSize(width: m.size.width * m.scale * k, height: m.size.height * m.scale * k)
+                    let f = UIGraphicsImageRendererFormat(); f.scale = 1
+                    let d = UIGraphicsImageRenderer(size: s, format: f).jpegData(withCompressionQuality: 0.92) { _ in m.draw(in: CGRect(origin: .zero, size: s)) }
+                    let to = shelf.appendingPathComponent("\(Int(Date().timeIntervalSince1970 * 1000)).jpg"); try? d.write(to: to)
+                    DispatchQueue.main.async { self.photos.append(to); self.photoAt = self.photos.count - 1; self.thumb(); self.show("photo", true) }
+                }
+            }
+        }
+    }
+    private func useVideo(_ u: URL) {
+        let i = AVPlayerItem(url: u), o = AVPlayerItemVideoOutput(pixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferMetalCompatibilityKey as String: true])
+        i.add(o); playerOut = o; player.replaceCurrentItem(with: i); player.actionAtItemEnd = .none
+        _ = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: i, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.player.seek(to: .zero) } }
+    }
+    /// a true 360 picture fills everything, a panorama wraps as far as it really saw, and a normal photo is mirrored on around you
+    func setAround(_ on: Bool) {
+        guard on, photos.indices.contains(photoAt), let cg = Stage.picture(photos[photoAt]) else { around = false; redraw("photo"); redraw("places"); return }
+        surround(cg)
+    }
+    /// no wider than the graphics chip takes, without ever opening the full size in memory
+    nonisolated static func picture(_ u: URL, _ most: Int = 8192) -> CGImage? {
+        guard let s = CGImageSourceCreateWithURL(u as CFURL, nil) else { return nil }
+        let o: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: most]
+        return CGImageSourceCreateThumbnailAtIndex(s, 0, o as CFDictionary)
+    }
+    // MARK: places
+    static let places: [(String, String, String)] = [
+        ("Under the Milky Way", "moon.stars", "https://cdn.eso.org/images/large/2017_11_16_La_Silla_FD_12mm_MW-eq-CC.jpg"),
+        ("Telescopes at sunset", "sunset", "https://cdn.eso.org/images/large/fanis360pan-cc-ext.jpg"),
+        ("Stand on Mars", "circle.fill", "https://commons.wikimedia.org/wiki/Special:FilePath/Mastcam-Z%27s_First_360-Degree_Panorama_-_extended_version.jpg?width=3840"),
+        ("Fly the solar system", "paperplane", "page:https://eyes.nasa.gov/apps/solar-system/"),
+        ("Cloud games", "gamecontroller", "page:https://www.xbox.com/play"),
+        ("Find more", "magnifyingglass", "page:https://www.google.com/search?q=free+browser+space+games+and+360+virtual+tours"),
+        ("Build in 3D", "cube.transparent", "page:https://www.tinkercad.com"),
+        ("Free 3D models", "shippingbox", "page:https://www.printables.com"),
+        ("Draw", "scribble.variable", "page:https://excalidraw.com")]
+    func goTo(_ i: Int) {
+        let p = Stage.places[i]
+        if p.2.hasPrefix("page:") { show("web", true); browser.go(String(p.2.dropFirst(5))); by["web"]?.isMedia = true; typingTo = "web"; return }
+        guard going == nil, let u = URL(string: p.2) else { return }
+        let keep = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("place\(i).jpg")
+        going = i; redraw("places")
+        let land: @Sendable (URL?) -> Void = { [weak self] f in
+            let cg = f.flatMap { Stage.picture($0) }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.going = nil
+                if let cg { self.surround(cg) } else { try? FileManager.default.removeItem(at: keep); self.banner("wifi.slash", "Couldn't get that place", "Check your internet and try again.") }
+                self.redraw("places")
+            }
+        }
+        if FileManager.default.fileExists(atPath: keep.path) { DispatchQueue.global(qos: .userInitiated).async { land(keep) }; return }
+        var r = URLRequest(url: u); r.setValue("Overlay/1.0 (personal app)", forHTTPHeaderField: "User-Agent")
+        URLSession.shared.downloadTask(with: r) { f, a, _ in
+            guard let f, (a as? HTTPURLResponse)?.statusCode == 200 else { land(nil); return }
+            try? FileManager.default.removeItem(at: keep); try? FileManager.default.moveItem(at: f, to: keep); land(keep)
+        }.resume()
+    }
+    private func surround(_ cg: CGImage) {
+        let l = MTKTextureLoader(device: gfx.device)
+        l.newTexture(cgImage: cg, options: [.SRGB: false, .generateMipmaps: true, .allocateMipmaps: true]) { [weak self] t, _ in
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let t else { return }
+                let a = Float(cg.width) / Float(cg.height), full = a > 1.9 && a < 2.1
+                let x: Float = full ? 2 * .pi : a > 2.1 ? min(2 * .pi, a * 1.1) : max(1.7, min(2.5, a * 1.45))
+                self.gfx.photo = t; self.gfx.photoInfo = V4(x, full ? .pi : x / a, full ? 1 : 0, -angles(self.head.forward).yaw)
+                self.around = true; self.redraw("photo"); self.redraw("places")
+            }
+        }
+    }
+    func step(_ d: Int) { if photos.isEmpty { return }; photoAt = (photoAt + d + photos.count) % photos.count; thumb(); if around { setAround(true) } }
+    func removePhoto() { guard photos.indices.contains(photoAt) else { return }; try? FileManager.default.removeItem(at: photos[photoAt]); photos.remove(at: photoAt); around = false; photoAt = max(0, min(photoAt, photos.count - 1)); thumb() }
+
+    // MARK: Claude
+    /// puts one picture of what you see, windows and all, in the chat box. You press send.
+    func showClaude() {
+        if !by["claude"]!.open { show("claude", true) }
+        gfx.wantView = { [weak self] i in
+            guard let self, let i, let d = UIImage(cgImage: i).jpegData(compressionQuality: 0.8) else { return }
+            self.claude.attach(d) { ok in self.banner("sparkle", ok ? "Your view is in the chat box" : "Open a chat in the Claude window first", ok ? "Add your words, then press send." : "") }
+        }
+    }
+    func banner(_ icon: String, _ a: String, _ b: String) {
+        guard let p = by["banner"] else { return }
+        say = (icon, a, b); p.open = true; place(p); p.repaint(set); bannerEnds = CACurrentMediaTime() + 6; tick(.open)
+    }
+
+    // MARK: every frame
+    func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
+    func draw(in view: MTKView) {
+        let now = CACurrentMediaTime(), dt = clamp(Float(now - last), 0.004, 0.05); last = now
+        fps += (1 / dt - fps) * 0.03
+        guard let s = camera.shot() else { return }
+        head = s.head
+        if !ready { ready = true; if let w = pendingWindows { use(w); pendingWindows = nil } }
+        if dirtySettings { dirtySettings = false; set.save() }
+        autoLens(now)
+        if helloAt == nil, handsOff || !drawing(now) { for h in hands { handle(h, now, dt) } }
+        bothPalms(now); checkSum(now); loadSpace(); centerFollows(now); captionFollows(now); lay(now, dt)
+        if helloAt == nil { readPad(now, dt) }
+        nightTurn(dt)
+        gfx.photoMix += ((around ? 1 : 0) - gfx.photoMix) * min(1, dt * 5)
+        if by["web"]!.open { browser.copy(now: now) }; if by["claude"]!.open { claude.copy(now: now) }
+        pullVideo()
+        clockTick += 1; if clockTick % 60 == 0 { eachSecond(now) }
+        let q = collect(now)
+        gfx.draw(view, shot: s, eye: head.position, quads: q, s: set, split: split, flipped: camera.flipped, keep: [playerTex as Any, s.pixels])
+    }
+    private func eachSecond(_ now: Double) {
+        if let e = timerEnds, now > e { timerEnds = nil; banner("timer", "Time is up", ""); for i in 0..<3 { DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.28) { self.sound.play(.alarm, volume: 1) } } }
+        if now - day.asked > 60 { day.asked = now; if let e = day.soon() { banner("calendar", e.0, e.1) } }
+        let b = UIDevice.current.batteryLevel; if b > 0, b <= 0.2, !warned { warned = true; banner("battery.25", "Battery \(Int(b * 100))%", "Good time for a break.") } else if b > 0.3 { warned = false }
+        if let t = bannerEnds, now > t { bannerEnds = nil; by["banner"]?.open = false }
+        redraw("clock"); if setupStep == 2 { redraw("setup") }; if by["fit"]!.open, tab == 2 { redraw("fit") }
+    }
+    private func pullVideo() {
+        guard by["film"]!.open, let o = playerOut else { return }
+        let t = o.itemTime(forHostTime: CACurrentMediaTime())
+        if o.hasNewPixelBuffer(forItemTime: t), let p = o.copyPixelBuffer(forItemTime: t, itemTimeForDisplay: nil) { playerTex = gfx.texture(from: p); by["film"]?.mediaAspect = Float(CVPixelBufferGetWidth(p)) / Float(CVPixelBufferGetHeight(p)) }
+    }
+    /// Auto: moving about uses Walk, sitting still opens up to Wide. Never while you hold something.
+    // MARK: dark rooms
+    /// when the room is dark the light starts at your feet and spreads out. It fades away when the real lights come on.
+    private func nightTurn(_ dt: Float) {
+        let dark = set.nightLight && camera.lensNow == .walk && camera.light < (gfx.night > 0.02 ? 220 : 130)
+        gfx.night += ((dark ? 1 : 0) - gfx.night) * min(1, dt * (dark ? 0.7 : 1.4))
+        gfx.nightReach = gfx.night < 0.01 ? 0.3 : min(9, gfx.nightReach + dt * 1.3)
+        gfx.floorY = camera.floor ?? head.position.y - 1.35
+        let now = CACurrentMediaTime()
+        if let t = camera.lost, camera.lensNow == .walk, now - t > 1.5, now - toldDark > 20 { toldDark = now; banner("exclamationmark.triangle", "I've lost track of where you are", camera.light < 130 ? "Stop walking and turn on a light." : "Stop walking and look around slowly.") }
+    }
+
+    // MARK: zoom, drawn in the air with two hands
+    private func corners() -> (V3, V3) { (head.position + hands[0].dir * 1.0, head.position + hands[1].dir * 1.0) }
+    /// true while both hands are drawing a box. Held still for two seconds it opens as a zoom window.
+    private func drawing(_ now: Double) -> Bool {
+        if by["board"]?.open == true { boxSince = nil; return false }
+        let a = hands[0], b = hands[1]
+        guard a.want, b.want, a.drag == nil, b.drag == nil, !a.palm, !b.palm, now - a.seen < 0.35, now - b.seen < 0.35 else { boxSince = nil; boxDone = false; return false }
+        a.pinched = true; b.pinched = true; a.visible = false; b.visible = false; a.aimedAt = -10; b.aimedAt = -10
+        if boxDone { return true }
+        let p = angles(a.dir), q = angles(b.dir), size = V2(abs(wrap(p.yaw - q.yaw)), abs(p.pitch - q.pitch))
+        if boxSince == nil || simd_length(size - boxSize) > 0.05 || simd_length(a.dir - boxFrom) > 0.06 { boxSince = now; boxSize = size; boxFrom = a.dir }
+        if now - boxSince! > 2, size.x > 0.1, let z = by["zoom"] {
+            boxDone = true; boxSince = nil
+            z.w = clamp(size.x * 1.35, 0.3, 1.1); z.h = clamp(max(size.y, size.x * 0.45) * 1.35, 0.2, 0.8); z.zoom = 2.5; z.scale = 1
+            z.open = true; free(z); z.pos = head.position + simd_normalize(a.dir + b.dir) * 1.0; z.shownPos = z.pos; z.facing = head.position; tick(.open)
+        }
+        return true
+    }
+    /// the box while you draw it. It fills in as you hold still.
+    private func box(_ out: inout [Quad], _ now: Double) {
+        guard let t = boxSince else { return }
+        let (a, b) = corners(), mid = (a + b) / 2, m = M4(at: mid, facing: head.position), i = m.inverse, p = i.move(a), q = i.move(b)
+        let w = max(0.03, abs(p.x - q.x)), h = max(0.03, abs(p.y - q.y)), c = Palette.at(set.accentColor), k = clamp(Float(now - t) / 2, 0, 1), line: Float = 0.004
+        func bar(_ x: Float, _ y: Float, _ w: Float, _ h: Float, _ a: Float) {
+            var u = QuadU(); u.size = V4(w, h, min(w, h) / 2, 0); u.look = V4(a, 0, 0, 1); u.tint = V4(c.r, c.g, c.b, 0); u.extra = V4(0, 0, 0, 0); u.look.y = 6; u.hoverFix = V4(0, 0, 0, 0)
+            out.append(Quad(u: u, model: m * M4(at: V3(x, y, 0)), tex: nil))
+        }
+        bar(0, h / 2, w, line, 1); bar(0, -h / 2, w, line, 1); bar(-w / 2, 0, line, h, 1); bar(w / 2, 0, line, h, 1)
+        bar(-w / 2 + w * k / 2, -h / 2 - 0.016, max(line, w * k), line * 2, 1)
+    }
+    private func autoLens(_ now: Double) {
+        guard set.lens == 2, camera.hasWide, !hands.contains(where: { $0.pinched }) else { return }
+        if camera.shake > 0.07 { stillSince = nil; movingSince = movingSince ?? now } else { movingSince = nil; stillSince = stillSince ?? now }
+        if camera.lensNow == .wide, let m = movingSince, now - m > 0.35 { change(to: .walk) }
+        if camera.lensNow == .walk, let q = stillSince, now - q > 8 { change(to: .wide) }
+    }
+
+    // MARK: hands
+    private func gotHands(_ s: [HandSample], _ t: Double) {
+        let now = CACurrentMediaTime(); handLag += (Float(now - t) - handLag) * 0.1
+        var used: [Int] = []
+        for h in s {
+            var j = -1, best: Float = 0.5
+            for (n, k) in hands.enumerated() where !used.contains(n) && now - k.seen < 0.35 { let a = acosf(clamp(simd_dot(k.dir, h.dir), -1, 1)); if a < best { best = a; j = n } }
+            if j < 0 { j = h.side > 0 ? 0 : 1; if used.contains(j) || now - hands[j].seen < 0.35 { j = 1 - j }; if used.contains(j) { continue } }
+            used.append(j)
+            let k = hands[j]; k.take(h, now: now, easy: set.easyPinch)
+            k.flips = k.flips.filter { now - $0 < 0.7 * Double(set.flips) + 0.5 }
+            if k.flips.count >= set.flips * 2 { k.flips = []; recenter() }
+            let flat = min(h.thumbTo[0], h.thumbTo[1]) > 0.55 || k.palm
+            k.palm = k.sign > 0 && now - k.palmAt > 0.3 && k.drag == nil && !k.pinched && flat && (h.open > 1.3 || (k.palm && h.open > 0.95))
+            if k.palm {
+                let m = h.thumbTo.enumerated().min { $0.element < $1.element }!
+                if m.element < 0.27 + set.easyPinch * 0.006 { if k.touch < 0 { k.touch = m.offset; tick(.press); act(set.fingers[m.offset]) } } else if m.element > 0.36 { k.touch = -1 }
+                k.want = false
+            } else { k.touch = -1 }
+        }
+    }
+    private func steer(_ h: Hand, _ now: Double, _ dt: Float) {
+        let f = angles(head.forward), a = angles(h.dir)
+        if set.aim == 2 { h.aim = simd_normalize(h.dir + h.speed * min(0.05, handLag) * (h.closing > 0.3 ? 0 : 1)); return }
+        if now - h.aimedAt > 0.6 {
+            do { // the dot starts at your hand, wherever you hold it
+                h.yaw = set.aim == 1 ? f.yaw : a.yaw; h.pitch = set.aim == 1 ? f.pitch : a.pitch }
+            h.lastYaw = a.yaw; h.lastPitch = a.pitch; h.pace = 0
+        }
+        let dy = wrap(a.yaw - h.lastYaw), dp = a.pitch - h.lastPitch; h.lastYaw = a.yaw; h.lastPitch = a.pitch; h.aimedAt = now
+        h.pace += ((dy * dy + dp * dp).squareRoot() / dt - h.pace) * 0.3
+        let calm: Float = h.pinched ? 1 : 1 - 0.85 * clamp(h.closing * 1.7 - 0.4, 0, 1)
+        let g = (0.45 + set.dotSpeed * 0.19) * (1 + min(1.4, h.pace * 1.1)) * calm * (h.sticky && !h.pinched ? 0.6 : 1)
+        if set.aim == 1, !h.pinched { h.yaw = f.yaw; h.pitch = f.pitch } else { h.yaw = wrap(h.yaw + dy * g); h.pitch += dp * g }
+        h.yaw = f.yaw + clamp(wrap(h.yaw - f.yaw), -0.62, 0.62); h.pitch = clamp(f.pitch + clamp(h.pitch - f.pitch, -0.62, 0.5), -1.35, 1.35)
+        h.aim = direction(h.yaw, h.pitch)
+    }
+    struct Spot { var panel: Panel, part: Part, u: V2, local: V2, dist: Float }
+    private func look(_ d: V3) -> Spot? {
+        var best: Spot?
+        for p in panels where p.open || (p.isDock && p.fade > 0.5) {
+            let m = p.model, n = V3(m.columns.2.x, m.columns.2.y, m.columns.2.z), den = simd_dot(n, d); if den > -0.05 { continue }
+            let t = simd_dot(p.shownPos - head.position, n) / den; if t < 0.1 || (best != nil && t > best!.dist) { continue }
+            let q = head.position + d * t - p.shownPos, k = sizeOf(p)
+            let l = V2(simd_dot(q, V3(m.columns.0.x, m.columns.0.y, m.columns.0.z)), simd_dot(q, V3(m.columns.1.x, m.columns.1.y, m.columns.1.z))) / k
+            var part: Part?
+            // a 3D file can be any size, so its handles are measured in the room, not in the window
+            let g: Float = p.id == "model" ? k : 1, r = l * g, pw = p.w * g, ph = p.h * g, by = -ph / 2 - 0.036
+            if !p.isDock, !["center", "caption", "banner"].contains(p.id) {
+                if abs(r.x - pw / 2) < 0.05, abs(r.y + ph / 2) < 0.05 { part = .corner }
+                else if abs(r.x + 0.098) < 0.037, abs(r.y - by) < 0.037 { part = .close }
+                else if abs(r.x - 0.018) < 0.18, abs(r.y - by) < 0.037 { part = .bar }
+            }
+            if part == nil, abs(l.x) <= p.w / 2, abs(l.y) <= p.h / 2 { part = .body }
+            if let part { best = Spot(panel: p, part: part, u: V2(l.x / p.w + 0.5, 0.5 - l.y / p.h), local: l, dist: t) }
+        }
+        return best
+    }
+    func sizeOf(_ p: Panel) -> Float { p.id == "model" ? p.scale * p.pop : p.id == "center" ? 1.15 * p.pop : p.scale * (p.isDock ? 0.5 + set.windowSize / 20 : set.windowSize / 10) * p.pop }
+
+    func handle(_ h: Hand, _ now: Double, _ dt: Float) {
+        let other = h === hands[0] ? hands[1] : hands[0]
+        guard now - h.seen < (h.pinched ? 0.42 : 0.26) else { if h.pinched { letGo(h, now) }; h.visible = false; h.drag = nil; h.pinched = false; return }
+        if h.palm { h.visible = false; if h.pinched { letGo(h, now) }; h.pinched = false; h.aimedAt = -10; return }
+        let keys = by["keys"]?.open == true
+        if set.aim != 2, !keys, h !== pad, !h.pinched, other.pinched, other.drag?.part != .corner, !(h.want && other.drag != nil) { h.visible = false; h.aimedAt = -10; return }
+        if set.aim == 1, !keys, h === hands[1], now - hands[0].seen < 0.26, !h.pinched { h.visible = false; return }
+        if !handsOff, h !== pad, writes(h, other, now) { return }
+        if h === pad { h.aim = direction(h.yaw, h.pitch); h.closing = 0 } else { steer(h, now, dt) }
+        let s = look(h.aim), hit = s.flatMap { $0.part == .body ? $0.panel.button(at: $0.u) : nil }
+        h.sticky = hit != nil; h.over = s?.panel.id ?? ""
+        // hands off: only the palm panel listens
+        if handsOff, h.drag == nil, h.over != "center" { h.visible = false; if h.pinched { h.pinched = false }; return }
+        if let s, h.drag == nil {
+            switch s.part { case .body: s.panel.hot = true; case .corner: s.panel.cornerHot = true; default: s.panel.barHot = true }
+            if let b = hit, let c = s.panel.canvas { s.panel.hover = b.rect; _ = c }
+            if s.part == .body { s.panel.onPointer?(s.u, false) }
+        }
+        rest(h, s, hit, now)
+        if h.want, !h.pinched {
+            h.pinched = true
+            if let s {
+                let a = angles(h.aim), rel = s.panel.pos - head.position, pa = angles(simd_normalize(rel))
+                h.drag = Hand.Drag(panel: s.panel, part: s.part, local: s.u, yaw0: a.yaw, pitch0: a.pitch, yaw: a.yaw, pitch: a.pitch, offYaw: wrap(pa.yaw - a.yaw), offPitch: pa.pitch - a.pitch, size0: h.size, dist0: simd_length(rel), scale0: s.panel.scale, since: now)
+                if s.part == .body, s.panel.fastPress, let b = hit { push(s.panel, b); h.drag!.part = b.repeats ? .body : .done; h.drag!.moved = 1; h.drag!.repeatAt = b.repeats ? now + 0.45 : 0 }
+                else if s.part == .body { s.panel.onPointer?(s.u, true) }
+            }
+        } else if !h.want, h.pinched { letGo(h, now) }
+        if h.drag != nil { pull(h, other, s, now) }
+        h.visible = true; h.at = s.map { $0.dist - 0.01 } ?? 1.1
+        h.press += (max(h.pinched ? 1 : h.closing * 0.5, h.rested ? 0 : restAmount(h, now)) - h.press) * 0.45
+    }
+    private func restAmount(_ h: Hand, _ now: Double) -> Float { set.holdStill && h.restRect != nil ? clamp(Float(now - h.restSince - 0.15) / 0.65, 0, 1) : 0 }
+    private func rest(_ h: Hand, _ s: Spot?, _ hit: Hit?, _ now: Double) {
+        guard set.holdStill, !h.pinched, let s, let b = hit else { h.restRect = nil; return }
+        if h.restRect != b.rect || h.restPanel != s.panel.id { h.restRect = b.rect; h.restPanel = s.panel.id; h.restSince = now; h.rested = false }
+        else if !h.rested, now - h.restSince > 0.8 { h.rested = true; push(s.panel, b) }
+    }
+    func push(_ p: Panel, _ b: Hit) { p.hitRect = b.rect; p.flash = 1; if set.taps { tapper.impactOccurred(intensity: p.id == "keys" ? 0.55 : 0.75); tapper.prepare() }; tick(.press); b.action(); if p.open || p.isDock { p.repaint(set) } }
+    private func letGo(_ h: Hand, _ now: Double) {
+        h.pinched = false; guard let d = h.drag else { return }; h.drag = nil
+        if d.part == .body { d.panel.onPointer?(d.local, false) }
+        if d.part == .corner, set.freeShape, !d.panel.fixedShape { d.panel.repaint(set) }
+        guard d.moved < 0.045 else { saveWindows(); return }
+        switch d.part {
+        case .close: show(d.panel.id, false)
+        case .body: if let b = d.panel.button(at: d.local) { push(d.panel, b) } else { tick(.press); d.panel.onTap?(d.local) }
+        case .bar: if d.panel.id == "model" { standOnFloor() } else { toWall(d.panel) }
+        default: break
+        }
+    }
+    private func pull(_ h: Hand, _ other: Hand, _ s: Spot?, _ now: Double) {
+        guard var d = h.drag else { return }
+        let a = angles(h.aim), p = d.panel, dy = wrap(a.yaw - d.yaw), dp = a.pitch - d.pitch
+        d.moved = max(d.moved, (powf(wrap(a.yaw - d.yaw0), 2) + powf(a.pitch - d.pitch0, 2)).squareRoot())
+        if let o = other.drag, o.panel === p, d.part != .done, o.part != .done {
+            if h === hands[0] { let sep = acosf(clamp(simd_dot(h.dir, other.dir), -1, 1)); if d.far0 == 0 { d.far0 = max(0.05, sep); d.scale0 = p.scale }; p.scale = clamp(d.scale0 * sep / d.far0, p.id == "model" ? 0.02 : 0.4, 3) }
+            d.moved = 1
+        } else if d.part == .body, d.repeatAt > 0 {
+            if now > d.repeatAt, let s, s.panel === p, let b = p.button(at: s.u), b.repeats { d.repeatAt = now + 0.07; push(p, b) }
+        } else if d.part == .body, p.isPlanet || p.id == "model" { p.spin += dy * -5 }
+        else if d.part == .body, let live = p.onPointer { if let s, s.panel === p { d.local = s.u; live(s.u, true) } }
+        else if d.part == .body, let scroll = p.onScroll { if d.moved > 0.02 { scroll(V2(dy * 1.6, dp * 2.4)) } }
+        else if d.part == .corner {
+            let k = sizeOf(p), c = look(h.aim, on: p) ?? V2(p.w / 2, -p.h / 2), lx = abs(c.x), ly = abs(c.y)
+            if p.fixedShape || !set.freeShape {
+                let n = simd_length(c) * k; if d.far0 == 0 { d.far0 = max(0.02, n); d.scale0 = p.scale }
+                p.scale = clamp(d.scale0 * n / d.far0, p.id == "model" ? 0.02 : 0.4, 3); if p.id == "model" { redraw("modelbar") }
+            } else {
+                if d.far0 == 0 { d.far0 = 1; d.offX = p.w / 2 - lx; d.offY = p.h / 2 - ly }
+                p.w = clamp((lx + d.offX) * 2, 0.2, 2.4); p.h = clamp((ly + d.offY) * 2, 0.13, 1.6)
+                if now - d.painted > 0.08 { d.painted = now; p.repaint(set) }
+            }
+            d.moved = 1
+        } else if !p.isDock, d.part == .bar || d.part == .body, d.moved > 0.02 {
+            let dist = clamp(d.dist0 * powf(d.size0 / max(0.02, h.size), 1.1), 0.45, 4)
+            let way = direction(a.yaw + d.offYaw, clamp(a.pitch + d.offPitch, -1.1, 1.3)), hit = p.id == "model" ? nil : wall(way)
+            // pushed as far as the wall it lies flat on it. Pull your hand in to take it off.
+            if let (w, t) = hit, dist > t * (p.wall != nil ? 0.72 : 0.94) {
+                if p.wall == nil { p.freeScale = p.scale; p.freeDist = min(1.25, t * 0.8); tick(.press) }
+                stick(p, w, way, t)
+            } else { free(p); p.pos = head.position + way * (hit.map { min(dist, $0.1 - 0.05) } ?? dist); p.facing = head.position }
+        }
+        d.yaw = a.yaw; d.pitch = a.pitch; h.drag = d
+    }
+    /// where a direction lands on one window's plane, even past its edges
+    func look(_ d: V3, on p: Panel) -> V2? {
+        let m = p.model, n = V3(m.columns.2.x, m.columns.2.y, m.columns.2.z), den = simd_dot(n, d); if den > -0.05 { return nil }
+        let q = head.position + d * (simd_dot(p.shownPos - head.position, n) / den) - p.shownPos
+        return V2(simd_dot(q, V3(m.columns.0.x, m.columns.0.y, m.columns.0.z)), simd_dot(q, V3(m.columns.1.x, m.columns.1.y, m.columns.1.z))) / sizeOf(p)
+    }
+
+    // MARK: putting it on screen
+    private func lay(_ now: Double, _ dt: Float) {
+        let f = angles(head.forward), dock = by["dock"]!
+        let off = wrap(f.yaw - dock.home.x); if abs(off) > 0.7 { dockMoves = true }; if dockMoves { dock.home.x = wrap(dock.home.x + off * min(1, dt * 4)); if abs(off) < 0.03 { dockMoves = false } }
+        dock.pos = head.position + direction(dock.home.x, -0.6 + set.dockHeight * 0.028 + (split ? 0 : 0.12)) * 1; dock.facing = head.position; if simd_length(dock.shownPos - dock.pos) > 0.6 { dock.shownPos = dock.pos }
+        let low = f.pitch < -0.16 || hands.contains { $0.visible && $0.pitch < -0.3 }
+        let dockOn = helloAt == nil && by["setup"]?.open != true && !handsOff && (set.dock == 0 || (set.dock == 1 && low))
+        let now3 = panels.contains { $0.wall != nil } ? camera.walls() : []
+        for p in panels {
+            if let id = p.wall, let w = now3.first(where: { $0.id == id }) { p.pos = w.place.move(p.onWall); p.facing = p.pos + w.normal }
+            let on = p.isDock ? dockOn : p.open
+            p.fade += ((on ? 1 : 0) - p.fade) * min(1, dt * 9)
+            p.shownPos += (p.pos - p.shownPos) * (1 - expf(-dt * 20))
+            if !on { p.pop = 0.86; p.popSpeed = 0 } else { p.popSpeed += ((1 - p.pop) * 190 - p.popSpeed * 17) * min(dt, 0.03); p.pop += p.popSpeed * min(dt, 0.03) }
+            p.hoverGlow += ((p.hover != nil ? 1 : 0) - p.hoverGlow) * 0.3; if let r = p.hover { p.hoverRect = r }
+            p.cornerGlow += ((p.cornerHot ? 1 : p.hot || p.barHot ? 0.28 : 0) - p.cornerGlow) * 0.2
+            p.closeGlow += ((p.barHot ? 1 : p.hot ? 0.6 : 0.2) - p.closeGlow) * 0.2
+            p.flash *= expf(-dt * 7); p.spin += dt * (p.isPlanet || p.id == "portal" ? 0.05 : 0)
+        }
+    }
+    private func collect(_ now: Double) -> [Quad] {
+        var out: [Quad] = []
+        let glass = Palette.at(set.glassColor).simd, dark = 0.06 + set.glassDark * 0.09, rim = set.rim / 5
+        func base(_ p: Panel) -> QuadU {
+            var u = QuadU(); u.look = V4(p.fade, p.hot && !p.isMedia ? 1 : 0, 0, set.glassBlur / 10); u.tint = V4(glass.x, glass.y, glass.z, dark); if p.id == "center" { u.tint = V4(0.8, 0.84, 0.92, 0.5); u.look.w = 0.8 }; u.extra = V4(rim, 0, 0, Float(now.truncatingRemainder(dividingBy: 1000))); u.hoverFix = V4(set.bend / 10, p.isDock || ["banner", "center", "caption", "setup"].contains(p.id) ? 0 : 1, 0, 0); return u
+        }
+        let shown = panels.filter { $0.fade > 0.01 }.sorted { simd_length($0.shownPos - head.position) > simd_length($1.shownPos - head.position) }
+        for p in shown {
+            let k = sizeOf(p), m = p.model * M4(scale: k); var u = base(p)
+            let front = simd_dot(V3(m.columns.2.x, m.columns.2.y, m.columns.2.z), head.position - p.shownPos) > 0
+            func part(_ x: Float, _ y: Float, _ z: Float) -> M4 { m * M4(at: V3(x, y, z)) }
+            if p.isPlanet {
+                u.size = V4(p.w, p.h, 0, 5); space(&u, p, now); u.more.w = p.w * (Stage.planets[planetAt].4 ? 0.205 : 0.44)
+                out.append(Quad(u: u, model: m, tex: nil))
+            } else {
+                var sh = u; sh.size = V4(p.w + 0.3, p.h + 0.3, 0, 2); sh.extra.x = set.shadow; out.append(Quad(u: sh, model: part(0, -0.018, -0.012), tex: nil))
+                u.size = V4(p.w, p.h, p.corner * (0.25 + set.round * 0.15), p.isMedia ? 1 : 0)
+                if p.id == "model" { if solid == nil { var u2 = u; u2.size = V4(p.w, p.h, 0.02, 0); u2.look.z = p.canvas?.texture != nil ? 1 : 0; out.append(Quad(u: u2, model: m, tex: p.canvas?.texture)) }; bars(p, m * M4(scale: 1 / max(0.01, k)), front, base, &out, k); rest(p); continue }
+                if p.id == "portal" {
+                    u.size = V4(p.w, p.h, p.corner * (0.25 + set.round * 0.15), 8); u.look.y = 0; space(&u, p, now)
+                    out.append(Quad(u: u, model: m, tex: nil)); bars(p, m, front, base, &out); rest(p); continue
+                }
+                if p.id == "zoom", let shot = camera.shot() {
+                    // the part of the camera picture behind this window, made larger
+                    let back = shot.head.inverse, f: Float = camera.flipped ? -1 : 1
+                    func spot(_ x: Float, _ y: Float) -> V2 { let c = back.move(m.move(V3(x / p.zoom, y / p.zoom, 0))), d = max(0.05, -c.z); return V2(shot.lens.z + c.x / d * shot.lens.x * f, shot.lens.w - c.y / d * shot.lens.y * f) }
+                    let o = spot(0, 0), x = spot(p.w / 2, 0) - spot(-p.w / 2, 0), y = spot(0, -p.h / 2) - spot(0, p.h / 2)
+                    u.size.w = 7; u.uv = V4(o.x, o.y, 0, 0); u.hover = V4(x.x, x.y, y.x, y.y); u.hoverFix.y = 0
+                    out.append(Quad(u: u, model: m, tex: nil)); bars(p, m, front, base, &out); rest(p); continue
+                }
+                var t: MTLTexture? = p.canvas?.texture
+                if p.isMedia, p.id == "laptop" || p.id == "film" || p.id == "web" || p.id == "claude" { t = media(p) ?? t; u.uv = V4(p.zoom, p.pan.x, p.pan.y, p.mediaAspect) }
+                u.look.z = t != nil && front ? 1 : 0
+                if let c = p.canvas, c.width > 0 {
+                    let r = p.hoverRect, q = CGFloat(p.w) / CGFloat(c.width)
+                    u.hover = V4(Float(r.midX * q) - p.w / 2, Float(r.midY * q) - p.h / 2, Float(r.width * q), Float(r.height * q)); u.extra.y = p.hoverGlow
+                    let k = p.hitRect, a = Palette.at(set.accentColor); u.hit = V4(Float(k.midX * q) - p.w / 2, Float(k.midY * q) - p.h / 2, Float(k.width * q), Float(k.height * q)); u.hitColor = V4(0.5 + a.r * 0.5, 0.5 + a.g * 0.5, 0.5 + a.b * 0.5, 0); u.hoverFix.z = p.flash
+                    u.hoverFix.w = p.id == "keys" ? 0.85 : p.id == "board" ? 0.6 : 0.35
+                }
+                out.append(Quad(u: u, model: m, tex: t))
+            }
+            bars(p, m, front, base, &out); rest(p)
+        }
+        gfx.standing = nil
+        if let p = by["model"], p.fade > 0.02, let s = solid {
+            let turn = M4(yaw: p.spin), b = Palette.at(set.accentColor)
+            gfx.standing = Standing(solid: s, model: M4(at: p.shownPos) * turn * M4(scale: sizeOf(p)), turn: turn, color: V4(b.r, b.g, b.b, 1), cut: V4(s.size.y * (cut - 0.5) + 0.0001, 0.0002, p.fade, 0))
+        }
+        trace(&out, now); hello(&out, now); palms(&out, now); box(&out, now)
+        let pc = Palette.at(set.pointerColor)
+        for h in hands + [pad] where h.visible {
+            var u = QuadU(); let z = 0.036 * h.at * (0.5 + set.pointerSize * 0.13); u.size = V4(z, z, 0, 3); u.extra.z = Float(set.pointerStyle); u.color = V4(pc.r, pc.g, pc.b, h.press); u.look.x = 1
+            out.append(Quad(u: u, model: M4(at: head.position + h.aim * h.at, facing: head.position), tex: nil))
+        }
+        return out
+    }
+    private func rest(_ p: Panel) { p.hot = false; p.barHot = false; p.cornerHot = false; p.hover = nil }
+    /// the bar, the close button and the corner handle under a window
+    private func bars(_ p: Panel, _ m: M4, _ front: Bool, _ base: (Panel) -> QuadU, _ out: inout [Quad], _ grow: Float = 1) {
+        func part(_ x: Float, _ y: Float, _ z: Float) -> M4 { m * M4(at: V3(x, y, z)) }
+        if !p.isDock, !["banner", "center", "caption"].contains(p.id), front {
+        let y = -p.h * grow / 2 - 0.036
+        var b = base(p); b.size = V4(p.barHot ? 0.15 : 0.12, 0.0055, 0.00275, 0); b.look = V4(p.fade * (p.barHot ? 1 : 0.7), p.barHot ? 9 : 6, 0, 1); out.append(Quad(u: b, model: part(0.018, y, 0.004), tex: nil))
+        var c = base(p); c.size = V4(0.026, 0.026, 0.013, 0); c.look = V4(p.fade * p.closeGlow, 1, 1, 1); out.append(Quad(u: c, model: part(-0.078, y, 0.004), tex: arc.texture))
+        if p.cornerGlow > 0.02 { var a = base(p); a.size = V4(0.05, 0.05, 0, 6); a.look.x = p.fade * p.cornerGlow; out.append(Quad(u: a, model: part(p.w * grow / 2 - 0.018, -p.h * grow / 2 + 0.018, 0.006), tex: nil)) }
+    }
+    }
+    private func media(_ p: Panel) -> MTLTexture? {
+        switch p.id {
+        case "web": p.mediaAspect = Float(Browser.size.width / Browser.size.height); return browser.texture
+        case "claude": p.mediaAspect = Float(Browser.size.width / Browser.size.height); return claude.texture
+        case "laptop": p.mediaAspect = laptop.aspect; p.zoom = set.laptopZoom / 10; return laptop.connected ? laptop.texture : p.canvas?.texture
+        case "film": return playerTex?.0
+        default: return p.canvas?.texture
+        }
+    }
+    /// a small light on each fingertip, brighter on the one you touch
+    private func palms(_ out: inout [Quad], _ now: Double) {
+        let h = hands.first { $0.palm && now - $0.seen < 0.26 }
+        chipFade += ((h != nil ? 1 : 0) - chipFade) * 0.2; if chipFade < 0.02 { return }
+        let c = Palette.at(set.accentColor)
+        for i in 0..<4 {
+            if let h { let t = head.position + h.tips[i] * 0.7; chipAt[i] = simd_length(chipAt[i] - t) > 0.25 ? t : chipAt[i] + (t - chipAt[i]) * 0.45 }
+            let on = h?.touch == i; var u = QuadU(); let z: Float = on ? 0.06 : 0.026
+            u.size = V4(z, z, 0, 3); u.extra.z = 3; u.color = V4(c.r, c.g, c.b, 0); u.look.x = chipFade * (on ? 1 : 0.75); u.hoverFix = V4(0, 0, 0, 0)
+            out.append(Quad(u: u, model: M4(at: chipAt[i], facing: head.position), tex: nil))
+        }
+    }
+    func drawChips() {
+        arc.draw(width: 96, height: 96) { c in Pen(c, 96, 96, set).symbol("xmark", 48, 48, 34, .white) }
+    }
+}
+
+/// Small sounds, made on the spot.
+final class Ticks {
+    enum Kind { case press, open, close, big, alarm, hello }
+    private let engine = AVAudioEngine(), node = AVAudioPlayerNode(), format = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1)!
+    private var made: [String: AVAudioPCMBuffer] = [:], started = false
+    private func start() {
+        if started, engine.isRunning { return }
+        if !started { engine.attach(node); engine.connect(node, to: engine.mainMixerNode, format: format); started = true }
+        if AVAudioSession.sharedInstance().category != .playAndRecord { try? AVAudioSession.sharedInstance().setCategory(.playback, options: .mixWithOthers) }
+        try? engine.start(); if engine.isRunning { node.play() }
+    }
+    func play(_ k: Kind, volume: Float) {
+        if volume < 0.02 { return }; start(); guard engine.isRunning else { return }
+        let (f, l, v0): (Double, Double, Float) = { switch k { case .press: return (1900, 0.05, 0.1); case .open: return (1250, 0.09, 0.1); case .close: return (820, 0.09, 0.1); case .big: return (620, 0.2, 0.18); case .alarm: return (1400, 0.25, 0.5); case .hello: return (440, 2.4, 0.16) } }()
+        let key = "\(k)"
+        if made[key] == nil, let b = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(l * 44100)) {
+            b.frameLength = b.frameCapacity; var ph = 0.0
+            for i in 0..<Int(b.frameLength) { let t = Double(i) / 44100
+                if k == .hello { var v = 0.0; for (j, n) in [1.0, 1.5, 2.0, 2.5].enumerated() { let s = t - Double(j) * 0.16; if s > 0 { v += sin(2 * .pi * f * n * s) * exp(-s * 2.2) * min(1, s * 30) / (1 + Double(j) * 0.5) } }; b.floatChannelData![0][i] = Float(v) * v0; continue }
+                ph += 2 * .pi * f * pow(0.5, t / l) / 44100; b.floatChannelData![0][i] = Float(sin(ph) * exp(-t * 5 / l)) * v0 }
+            made[key] = b
+        }
+        node.volume = min(1.5, volume); if let b = made[key] { node.scheduleBuffer(b, at: nil, options: .interrupts) }
+    }
+}

@@ -1,0 +1,297 @@
+#include <metal_stdlib>
+using namespace metal;
+
+struct Eye {            // one per eye
+    float4 vp;          // x, y, width, height of this eye in pixels
+    float4 tanv;        // tan of half view x, y; room size factor; sideways shift
+    float4 grade;       // brightness, warmth, color, sharpness
+    float4 cam;         // fx/W, fy/H, cx/W, cy/H of the camera picture
+    float4 misc;        // flipped picture (1 or -1), photo mix, edge fade, picture on
+    float4 pano;        // photo angle x, y, full circle, yaw
+    float4 depth;       // hide behind real things: on, nearest distance that counts, slack; fill the edges
+    float4 mem;         // where the remembered room was seen from, and how far its walls are
+    float4 night;       // how dark it is, how far the light has spread, floor height
+    float4x4 head;      // head rotation in the room
+};
+struct Quad {
+    float4x4 mvp;
+    float4 size;        // width, height, corner, kind
+    float4 look;        // fade, hover, has content, blur 0...1
+    float4 tint;        // glass color, darkness
+    float4 hover;       // centre x, y, width, height
+    float4 uv;          // zoom, pan x, pan y, content aspect
+    float4 extra;       // rim, hover glow, style, time
+    float4 color;       // pointer color, press amount
+    float4 hoverFix;    // edge bend, goes behind things, press light, hand shows through
+    float4 hit;         // the button that lit up
+    float4 hitColor;
+    float4 eye;         // your eye, measured from this window
+    float4 more;        // planet picture ready, ring picture ready, sky ready, planet size
+};
+struct VOut { float4 pos [[position]]; float2 uv; float z; };
+
+static float2 camUV(float2 frag, constant Eye& e) {
+    float2 n = (frag - e.vp.xy) / e.vp.zw * 2.0 - 1.0;
+    float2 d = float2(n.x * e.tanv.x + e.tanv.w, n.y * e.tanv.y) / e.tanv.z;
+    return float2(e.cam.z + d.x * e.cam.x * e.misc.x, e.cam.w + d.y * e.cam.y * e.misc.x);
+}
+static float3 tone(float3 c, constant Eye& e) {
+    float l = dot(c, float3(0.3, 0.59, 0.11));
+    c = mix(float3(l), c, e.grade.z);
+    c *= float3(1.0 + e.grade.y * 0.28, 1.0, 1.0 - e.grade.y * 0.28);
+    return clamp(c * e.grade.x, 0.0, 1.0);
+}
+static float3 around(float2 frag, constant Eye& e, texture2d<float> photo, float lod) {
+    constexpr sampler s(filter::linear, mip_filter::linear, address::clamp_to_edge);
+    float2 n = (frag - e.vp.xy) / e.vp.zw * 2.0 - 1.0;
+    float3 d = normalize((e.head * float4(n.x * e.tanv.x, -n.y * e.tanv.y, -1.0, 0.0)).xyz);
+    float yaw = atan2(d.x, -d.z) - e.pano.w, pit = asin(clamp(d.y, -1.0, 1.0));
+    yaw = atan2(sin(yaw), cos(yaw));
+    float a = yaw / e.pano.x + 0.5;
+    if (e.pano.z < 0.5) { a = abs(fract((a + 1.0) * 0.5) * 2.0 - 1.0); }
+    float b = 0.5 - pit / e.pano.y;
+    float o = max(abs(b - 0.5) - 0.5, 0.0);
+    float base = max(0.0, log2(float(photo.get_width()) / e.pano.x * e.tanv.x * 2.0 / e.vp.z));
+    return photo.sample(s, float2(a, clamp(b, 0.004, 0.996)), level(base + lod + min(6.0, o * 34.0))).rgb * (1.0 - 0.55 * smoothstep(0.0, 1.2, o));
+}
+
+// what the camera saw of this direction a moment ago. alpha 0 where it never looked
+static float4 remembered(float2 frag, constant Eye& e, texture2d<float> mem) {
+    constexpr sampler s(filter::linear, s_address::repeat, t_address::clamp_to_edge);
+    float2 n = (frag - e.vp.xy) / e.vp.zw * 2.0 - 1.0;
+    float3 d = normalize((e.head * float4(n.x * e.tanv.x, -n.y * e.tanv.y, -1.0, 0.0)).xyz), o = e.head[3].xyz - e.mem.xyz;
+    float b = dot(o, d), t = -b + sqrt(max(0.01, b * b - dot(o, o) + e.mem.w * e.mem.w)); float3 q = normalize(o + d * t);
+    float4 c = mem.sample(s, float2(atan2(q.x, -q.z) / 6.2831853 + 0.5, 0.5 - asin(clamp(q.y, -1.0, 1.0)) / 3.1415927));
+    return float4(c.rgb / max(c.a, 0.02), smoothstep(0.1, 0.7, c.a));
+}
+
+vertex VOut fullV(uint i [[vertex_id]]) {
+    float2 p = float2((i << 1) & 2, i & 2);
+    VOut o; o.pos = float4(p * float2(2, -2) + float2(-1, 1), 0, 1); o.uv = p; o.z = 1; return o;
+}
+// camera picture (two planes) to plain color
+fragment float4 rgbF(VOut in [[stage_in]], texture2d<float> Y [[texture(0)]], texture2d<float> C [[texture(1)]], constant float4& full [[buffer(0)]]) {
+    constexpr sampler s(filter::linear, address::clamp_to_edge);
+    float y = Y.sample(s, in.uv).r; float2 c = C.sample(s, in.uv).rg - 0.5;
+    if (full.x < 0.5) { y = (y - 0.0627) * 1.164; c *= 1.138; }
+    return float4(saturate(float3(y + 1.5748 * c.y, y - 0.1873 * c.x - 0.4681 * c.y, y + 1.8556 * c.x)), 1);
+}
+// adds this camera picture to the remembered room
+struct Mem { float4x4 unhead; float4 cam; float4 mem; float4 more; };
+fragment float4 memF(VOut in [[stage_in]], constant Mem& m [[buffer(0)]], texture2d<float> room [[texture(0)]], texture2d<float, access::read> real [[texture(4)]]) {
+    constexpr sampler s(filter::linear, address::clamp_to_edge);
+    float yaw = (in.uv.x - 0.5) * 6.2831853, pit = (0.5 - in.uv.y) * 3.1415927;
+    float3 p = m.mem.xyz + float3(sin(yaw) * cos(pit), sin(pit), -cos(yaw) * cos(pit)) * m.mem.w; float3 c = (m.unhead * float4(p, 1)).xyz;
+    if (c.z > -0.05) { discard_fragment(); }
+    float2 u = float2(m.cam.z + c.x / -c.z * m.cam.x * m.more.x, m.cam.w - c.y / -c.z * m.cam.y * m.more.x), f = smoothstep(float2(0), float2(0.08), u) * smoothstep(float2(0), float2(0.08), 1.0 - u);
+    float w = f.x * f.y; if (w < 0.01) { discard_fragment(); }
+    if (m.more.y > 0.5) { float d = real.read(uint2(u * float2(real.get_width(), real.get_height()))).r; w *= smoothstep(0.55, 0.8, d); }   // leaves your hands out of it
+    w *= m.more.z; return float4(room.sample(s, u).rgb * w, w);
+}
+static float deep(float2 u, texture2d<float, access::read> real) {
+    float2 s = float2(real.get_width(), real.get_height()), p = clamp(u, 0.0, 1.0) * s - 0.5, f = fract(p); int2 b = int2(floor(p)), m = int2(s) - 1; float v[4];
+    for (int i = 0; i < 4; i++) { v[i] = real.read(uint2(clamp(b + int2(i & 1, i >> 1), int2(0), m))).r; }
+    return mix(mix(v[0], v[1], f.x), mix(v[2], v[3], f.x), f.y);
+}
+static float3 spot(float2 u, constant Eye& e, texture2d<float, access::read> real) {   // where in the room this bit of picture is
+    float d = deep(u, real); return (e.head * float4((u.x - e.cam.z) / (e.cam.x * e.misc.x) * d, -(u.y - e.cam.w) / (e.cam.y * e.misc.x) * d, -d, 1.0)).xyz;
+}
+// a dark room, lit by what the depth sensor feels: soft light along the foot of walls and furniture, spreading out from you
+static float3 nightLight(float2 u, constant Eye& e, texture2d<float, access::read> real) {
+    float2 px = 2.0 / float2(real.get_width(), real.get_height());
+    float3 p = spot(u, e, real), a = spot(u + float2(px.x, 0.0), e, real) - spot(u - float2(px.x, 0.0), e, real), b = spot(u + float2(0.0, px.y), e, real) - spot(u - float2(0.0, px.y), e, real);
+    float3 n = normalize(cross(a, b) + 1e-6), eye = e.head[3].xyz, v = normalize(eye - p); n = dot(n, v) < 0.0 ? -n : n;
+    float d = length(eye - p), up = smoothstep(0.55, 0.9, n.y), side = 1.0 - smoothstep(0.25, 0.6, abs(n.y)), h = max(0.0, p.y - e.night.z);
+    float seen = 1.0 - smoothstep(e.night.y - 1.6, e.night.y, d), front = exp(-pow((d - e.night.y + 0.8) * 1.6, 2.0)) * (1.0 - smoothstep(5.0, 7.0, e.night.y));
+    float foot = side * exp(-h * 4.5), floorGlow = up * (1.0 - smoothstep(0.05, 0.3, h)) * 0.16, form = 0.05 + 0.13 * max(dot(n, v), 0.0), edge = smoothstep(0.1, 0.5, (length(a) + length(b)) / max(d, 0.3));
+    float3 warm = float3(1.0, 0.76, 0.5), cool = float3(0.5, 0.66, 0.9);
+    return (warm * (foot * 0.75 + floorGlow) + cool * (form + edge * 0.16)) * 1.8 * exp(-d * 0.13) * seen + warm * front * 0.16;
+}
+fragment float4 backF(VOut in [[stage_in]], constant Eye& e [[buffer(0)]], texture2d<float> room [[texture(0)]], texture2d<float> blur [[texture(1)]], texture2d<float> photo [[texture(2)]], texture2d<float, access::read> real [[texture(4)]], texture2d<float> mem [[texture(5)]]) {
+    constexpr sampler s(filter::linear, address::clamp_to_edge);
+    float2 u = camUV(in.pos.xy, e);
+    float2 px = 1.0 / float2(room.get_width(), room.get_height());
+    float3 c = room.sample(s, u).rgb;
+    float3 b = (room.sample(s, u + float2(px.x, 0)).rgb + room.sample(s, u - float2(px.x, 0)).rgb + room.sample(s, u + float2(0, px.y)).rgb + room.sample(s, u - float2(0, px.y)).rgb) * 0.25;
+    c = clamp(c + clamp((c - b) * e.grade.w, -0.09, 0.09), 0.0, 1.0);
+    float2 f = smoothstep(float2(0), float2(0.06), u) * smoothstep(float2(0), float2(0.06), 1.0 - u);
+    float2 o = max(abs(u - 0.5) - 0.5, 0.0);
+    float3 far = blur.sample(s, clamp(u, 0.04, 0.96)).rgb * 0.42 * exp(-3.0 * length(o));
+    if (e.depth.w > 0.5) { float4 old = remembered(in.pos.xy, e, mem); far = mix(far, old.rgb * 0.92, old.a); }
+    float3 r = tone(mix(far, c, f.x * f.y), e);
+    if (e.night.x > 0.005) { r = r * (1.0 + e.night.x * 0.8) * (1.0 - 0.35 * e.night.x) + nightLight(u, e, real) * e.night.x * f.x * f.y; }
+    if (e.misc.y > 0.005) { r = mix(r, tone(around(in.pos.xy, e, photo, 0), e), e.misc.y); }
+    float2 n = abs((in.pos.xy - e.vp.xy) / e.vp.zw * 2.0 - 1.0);
+    r *= 1.0 - e.misc.z * smoothstep(0.7, 1.15, length(n));
+    return float4(r * e.misc.w, 1);
+}
+
+vertex VOut quadV(uint i [[vertex_id]], constant Quad& q [[buffer(1)]]) {
+    float2 p = float2(i & 1, i >> 1);
+    VOut o; o.pos = q.mvp * float4((p.x - 0.5) * q.size.x, (0.5 - p.y) * q.size.y, 0, 1); o.uv = p; o.z = o.pos.w; return o;
+}
+static float box(float2 p, float2 b, float r) { float2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
+
+static float hash2(float2 p) { float3 q = fract(float3(p.x, p.y, p.x) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+
+// a planet from a real map, with rings of drifting dust. Everything is worked out along your line of sight.
+static float4 heaven(float3 ro, float3 rd, float3 C, float R, constant Eye& e, constant Quad& q, texture2d<float> map, texture2d<float> ring, texture2d<float> mem) {
+    constexpr sampler z(filter::linear, mip_filter::linear, s_address::repeat, t_address::clamp_to_edge, max_anisotropy(4));
+    float style = q.extra.z, turn = q.extra.w; float3 L = normalize(float3(-0.72, 0.3, 0.62)); float pix = 2.0 * e.tanv.y / e.vp.w;
+    // the planet leans, so work in its own frame
+    float ct = cos(0.45), st = sin(0.45), cr = cos(0.3), sr = sin(0.3);
+    float3 X = float3(cr, sr, 0.0), Y = float3(-sr * ct, cr * ct, st), Z = float3(sr * st, -cr * st, ct);
+    float3 o0 = ro - C, o = float3(dot(o0, X), dot(o0, Y), dot(o0, Z)) / R, d = float3(dot(rd, X), dot(rd, Y), dot(rd, Z)), l = float3(dot(L, X), dot(L, Y), dot(L, Z));
+    float squash = (style < 0.5) ? 1.08 : 1.0; float3 os = o * float3(1.0, squash, 1.0), ds = d * float3(1.0, squash, 1.0);
+    float A = dot(ds, ds), b = dot(os, ds), k = dot(os, os) - 1.0, h = b * b - A * k; float miss = sqrt(max(0.0, dot(os, os) - b * b / A)), dist = length(o); float tb = h > 0.0 ? (-b - sqrt(h)) / A : 1e9;
+    float4 ball = float4(0.0);
+    float cover = smoothstep(pix * dist * 1.2, -pix * dist * 1.2, miss - 1.0);
+    if (b < 0.0 && cover > 0.0) {
+        float3 n = normalize(os + ds * (h > 0.0 ? tb : -b / A)); float2 u = float2((atan2(n.x, n.z) + turn) / 6.2831853, 0.5 - asin(clamp(n.y, -1.0, 1.0)) / 3.1415927);
+        float face = max(0.06, -dot(n, normalize(ds))), lod = max(0.0, log2(float(map.get_width()) * pix * dist / 6.2831853 / sqrt(face)) - 0.4); float3 c;
+        if (q.more.x > 0.5) {
+            c = map.sample(z, u, level(lod)).rgb;
+            if (style > 1.5) {   // hills catch the light
+                float2 t1 = float2(exp2(lod) * 1.5 / float(map.get_width()), exp2(lod) * 1.5 / float(map.get_height())); float3 w = float3(0.3, 0.6, 0.1);
+                float gx = dot(map.sample(z, u + float2(t1.x, 0.0), level(lod)).rgb - map.sample(z, u - float2(t1.x, 0.0), level(lod)).rgb, w), gy = dot(map.sample(z, u + float2(0.0, t1.y), level(lod)).rgb - map.sample(z, u - float2(0.0, t1.y), level(lod)).rgb, w);
+                float3 ea = normalize(float3(n.z, 0.0, -n.x) + 1e-5), no = cross(n, ea); n = normalize(n - ea * gx * 1.5 + no * gy * 1.5);
+            }
+        } else { float y = n.y * 13.0 + 0.3 * sin(u.x * 18.0 + n.y * 7.0); c = mix(q.color.rgb, q.tint.rgb, 0.5 + 0.28 * sin(y) + 0.16 * sin(y * 2.7 + 1.3)); }
+        float sun = dot(n, l), day = smoothstep(-0.06, 0.22, sun) * (0.25 + 0.75 * max(sun, 0.0)) * 1.28;
+        if (q.more.y > 0.5 && l.y != 0.0) { float3 sp = n * float3(1.0, 1.0 / squash, 1.0); float ts = -sp.y / l.y; if (ts > 0.0) { float rr = length(sp.xz + l.xz * ts); if (rr > 1.24 && rr < 2.27) { day *= 1.0 - 0.8 * ring.sample(z, float2((rr - 1.24) / 1.03, 0.5), level(1.0)).a; } } }
+        float limb = 1.0 - face; float3 air = (style < 0.5) ? float3(0.95, 0.82, 0.6) : (style < 1.5) ? float3(0.35, 0.6, 1.0) : float3(0.0);
+        c = c * (day + 0.006) * (1.0 - 0.32 * limb * limb) + air * pow(limb, 3.5) * smoothstep(-0.15, 0.5, sun) * 0.42; ball = float4(c, 1.0) * cover;
+    }
+    if (style > 0.5 && style < 1.5 && b < 0.0) { float halo = exp(-max(0.0, miss - 1.0) * 34.0) * (1.0 - cover) * 0.5; float3 hn = normalize(os - ds * b / A); halo *= smoothstep(-0.2, 0.6, dot(hn, l)); ball.rgb += float3(0.3, 0.56, 1.0) * halo; ball.a = max(ball.a, halo * 0.5); }
+    if (q.extra.x < 0.5) { return ball; }
+    float tr = -o.y / d.y; if (tr <= 0.0) { return ball; }
+    float3 g = o + d * tr; float rr = length(g.xz), f = (rr - 1.24) / 1.03, wide = pix * tr / max(0.02, abs(d.y)); if (f < -0.02 || f > 1.02) { return ball; }
+    float4 rc = q.more.y > 0.5 ? ring.sample(z, float2(clamp(f, 0.001, 0.999), 0.5), level(max(0.0, log2(wide / 1.03 * float(ring.get_width())) - 0.5))) : float4(float3(0.85, 0.77, 0.63), (f > 0.66 && f < 0.71) ? 0.04 : 0.55 + 0.25 * sin(f * 90.0));
+    rc.a *= smoothstep(-0.02, 0.01, f) * smoothstep(1.02, 0.99, f);
+    // the dust: grains on their own orbits, quicker near the planet. They melt into the ring when too small to see.
+    float phi = atan2(g.z, g.x), grain = 0.0, light = 0.0;
+    for (int i = 0; i < 2; i++) {
+        float size = (i == 0) ? 0.011 : 0.0042, row = floor(rr / size), rate = 0.16 * pow(max(rr, 1.0), -1.5), count = floor(6.2831853 * row); float col = (phi + turn * 0.0 + q.hitColor.w * rate) / 6.2831853 * count, id = floor(col);
+        id -= count * floor(id / count); float r1 = hash2(float2(row, id)), r2 = hash2(float2(id + 7.0, row + 3.0)); float2 c2 = float2(fract(rr / size), fract(col)) - 0.5 - (float2(r1, r2) - 0.5) * 0.5;
+        float show = 1.0 - smoothstep(0.25, 1.1, wide / size); grain += (r1 - 0.5) * 0.55 * show; light += exp(-dot(c2, c2) * 26.0) * step(0.55, r2) * show * (0.5 + r1);
+    }
+    float3 col3 = rc.rgb * (0.92 + grain) + rc.rgb * light * 0.55; rc.a = clamp(rc.a * (1.0 + grain * 0.5), 0.0, 1.0);
+    // the planet's shadow across the ring
+    float3 gs = g * float3(1.0, squash, 1.0); float bl = dot(gs, l); if (bl < 0.0) { float m2 = sqrt(max(0.0, dot(gs, gs) - bl * bl)); col3 *= mix(0.03, 1.0, smoothstep(0.97, 1.05, m2)); }
+    float4 rg = float4(col3 * 1.05, 1.0) * rc.a; bool front = tr < tb || h <= 0.0;
+    return front ? rg + ball * (1.0 - rg.a) : ball + rg * (1.0 - ball.a);
+}
+
+// kinds: 0 glass, 1 media, 2 shadow, 3 pointer, 4 plain picture, 5 planet, 6 corner arc, 7 zoomed camera, 8 a portal
+static float4 quadC(VOut in, constant Eye& e, constant Quad& q, texture2d<float> room, texture2d<float> blur, texture2d<float> photo, texture2d<float> ui, texture2d<float> mem, texture2d<float> planet, texture2d<float> ring, texture2d<float> sky, texture2d<float, access::read> real) {
+    constexpr sampler s(filter::linear, address::clamp_to_edge);
+    constexpr sampler m(filter::linear, mip_filter::linear, address::clamp_to_edge, max_anisotropy(8));
+    float2 size = q.size.xy, p = (in.uv - 0.5) * size; int kind = int(q.size.w + 0.5); float fade = q.look.x;
+    if (kind == 2) {
+        float d = box(p, (size - 0.3) * 0.5, 0.05); float k = 1.0 - smoothstep(-0.02, 0.14, d);
+        float a = k * k * 0.07 * q.extra.x * fade; return float4(0, 0, 0, a);
+    }
+    if (kind == 3) {
+        float r = length(in.uv - 0.5) * 2.0, press = q.color.w, k = mix(0.46, 0.3, press), a = 0; float3 col = q.color.rgb; int st = int(q.extra.z + 0.5);
+        if (st == 1) { a = smoothstep(0.1, 0.04, abs(r - k)); a = max(a, press * (1.0 - smoothstep(k - 0.07, k, r))); }
+        else if (st == 2) { float2 c = abs(in.uv - 0.5) * 2.0; float l = mix(0.5, 0.32, press); a = (c.x < 0.05 && c.y < l) || (c.y < 0.05 && c.x < l) ? 1.0 : 0.0; }
+        else if (st == 3) { a = pow(saturate(1.0 - r), 1.6) + (1.0 - smoothstep(0.1, 0.16, r)); a = min(a, 1.0); }
+        else { a = 1.0 - smoothstep(k - 0.07, k, r); }
+        float o = (1.0 - smoothstep(k, k + 0.34, r)) * 0.4 * (st == 3 ? 0.0 : 1.0); float t = max(a, o) * fade;
+        return float4(col * a * fade, t);
+    }
+    if (kind == 4) { float4 t = ui.sample(m, in.uv) * fade; if (q.extra.y > 0.5) { t *= 1.0 - smoothstep(q.extra.z - 0.22, q.extra.z, in.uv.x); } return t; }
+    if (kind == 6) {
+        float2 c = p - float2(-size.x * 0.5, size.y * 0.5); float d = abs(length(c) - size.x * 0.86);
+        float a = (1.0 - smoothstep(0.0012, 0.0024, d)) * fade * 0.9; return float4(float3(a), a);
+    }
+    float aa;
+    float3 ro = q.eye.xyz, at = float3(p.x, -p.y, 0.0), rd = normalize(at - ro);   // the look, measured from the window itself
+    if (kind == 5) { return heaven(ro, rd, float3(0.0), q.more.w, e, q, planet, ring, mem) * fade; }
+    float rad = min(q.size.z, min(size.x, size.y) * 0.5), d = box(p, size * 0.5, rad); aa = fwidth(d); float a = 1.0 - smoothstep(-aa, aa, d); if (a < 0.003) { discard_fragment(); }
+    // liquid glass: the edge is a curved lens, so it bends the room most right at the rim
+    float lip = min(0.05, min(size.x, size.y) * 0.42), t0 = saturate(1.0 + d / lip);
+    float bow = t0 * t0 * t0 * q.hoverFix.x, per = aa > 0.0 ? 1.0 / aa : 400.0;
+    float2 nn = float2(box(p + float2(0.0005, 0), size * 0.5, rad) - box(p - float2(0.0005, 0), size * 0.5, rad), box(p + float2(0, 0.0005), size * 0.5, rad) - box(p - float2(0, 0.0005), size * 0.5, rad));
+    nn = nn / max(length(nn), 1e-5);
+    float2 push = -nn * bow * lip * per * 1.5; float mixb = smoothstep(0.0, 0.5, q.look.w * (1.0 - 0.45 * t0));
+    float2 u = camUV(in.pos.xy + push, e), ur = camUV(in.pos.xy + push * 0.88, e), ub = camUV(in.pos.xy + push * 1.12, e);
+    float3 sharp = float3(room.sample(s, ur).r, room.sample(s, u).g, room.sample(s, ub).b), soft = float3(blur.sample(s, ur).r, blur.sample(s, u).g, blur.sample(s, ub).b);
+    float3 g = mix(sharp, soft, mixb);
+    float2 out2 = max(abs(u - 0.5) - 0.47, 0.0); float beyond = smoothstep(0.0, 0.03, max(out2.x, out2.y));
+    if (beyond > 0.0 && e.depth.w > 0.5) { float4 old = remembered(in.pos.xy + push, e, mem); g = mix(g, mix(g * 0.5, old.rgb, old.a), beyond); }
+    if (e.misc.y > 0.005) { float3 ph = float3(0); for (int i = 0; i < 5; i++) { float t = float(i) * 2.399; ph += around(in.pos.xy + float2(cos(t), sin(t)) * 26.0 * q.look.w, e, photo, 4.5 * q.look.w); } g = mix(g, ph * 0.2, e.misc.y); }
+    g = tone(g, e); float l = dot(g, float3(0.3, 0.59, 0.11)); g = mix(float3(l), g, 1.3); float dark = min(0.96, q.tint.w + 0.26 * smoothstep(0.42, 0.85, l) * (1.0 - t0 * 0.6));
+    g = mix(g, g * q.tint.rgb * 1.15, 0.6); g = g * (1.0 - dark) + q.tint.rgb * (0.03 + 0.05 * (1.0 - dark)) + 0.01; g += (0.5 - in.uv.y) * 0.05;
+    float3 c = g;
+    if (kind == 8) {   // a real opening: what you see through it depends on where you stand
+        float3 w = at + rd * (0.045 / max(0.05, -rd.z)); float wd = box(float2(w.x, -w.y), size * 0.5 - 0.004, max(0.004, rad - 0.004));
+        constexpr sampler z(filter::linear, mip_filter::linear, s_address::repeat, t_address::clamp_to_edge);
+        float2 su = float2(atan2(rd.x, -rd.z) / 6.2831853 + 0.5, 0.5 - asin(clamp(rd.y, -1.0, 1.0)) / 3.1415927);
+        float3 space = q.more.z > 0.5 ? sky.sample(z, su, level(0.0)).rgb : float3(0.004, 0.005, 0.01); space = pow(space, float3(1.15)) * 1.1;
+        float pix = 2.0 * e.tanv.y / e.vp.w;
+        float4 pl = heaven(ro, rd, float3(0.34, 0.02, -2.6), 0.78, e, q, planet, ring, mem); space = space * (1.0 - pl.a) + pl.rgb;
+        // dust close to the opening, drifting, so it moves against the stars when you lean
+        for (int i = 0; i < 4; i++) {
+            float far = 0.25 + float(i) * 0.4; float3 h = ro + rd * ((-far - ro.z) / min(rd.z, -0.05)); float2 g = h.xy / (0.09 + 0.05 * float(i)) + float2(q.extra.w * 0.012 * (1.0 + float(i)), q.extra.w * 0.005); float2 id = floor(g), f2 = fract(g) - 0.5;
+            float r1 = hash2(id + float(i) * 17.3), r2 = hash2(id + 41.7 + float(i)); float2 o = (float2(r1, r2) - 0.5) * 0.7; float sz = mix(0.006, 0.02, r2);
+            float soft = pix * (far + 0.5) / (0.09 + 0.05 * float(i)); float m1 = exp(-pow(length(f2 - o) / (sz + soft), 2.0)) * step(0.62, r1); space += float3(1.0, 0.93, 0.82) * m1 * 0.38 * (0.6 + 0.4 * sin(q.extra.w * 0.7 + r2 * 40.0));
+        }
+        // the thickness of the wall it's cut into
+        float side = smoothstep(-pix, pix, wd); float lit = 0.10 + 0.22 * saturate(dot(normalize(float2(w.x, w.y) + 1e-5), float2(0.45, -0.9)) * 0.5 + 0.5);
+        c = mix(space, float3(lit) * float3(0.95, 0.97, 1.0), side);
+    } else if (kind == 7) {
+        float2 z = q.uv.xy + (in.uv.x - 0.5) * q.hover.xy + (in.uv.y - 0.5) * q.hover.zw, px = 1.0 / float2(room.get_width(), room.get_height());
+        float3 v = room.sample(s, z).rgb, b = (room.sample(s, z + px * float2(1.5, 0.0)).rgb + room.sample(s, z - px * float2(1.5, 0.0)).rgb + room.sample(s, z + px * float2(0.0, 1.5)).rgb + room.sample(s, z - px * float2(0.0, 1.5)).rgb) * 0.25;
+        v = clamp(v + clamp((v - b) * 0.9, -0.1, 0.1), 0.0, 1.0); float2 o = max(abs(z - 0.5) - 0.47, 0.0);
+        c = mix(tone(v, e), c, smoothstep(0.0, 0.03, max(o.x, o.y)));
+    } else if (kind == 1) {
+        float2 t = in.uv - 0.5; float sa = size.x / size.y, ca = q.uv.w; if (ca > sa) { t.y *= ca / sa; } else { t.x *= sa / ca; }
+        if (q.look.z > 0.5) { c = float3(0.01); if (abs(t.x) <= 0.5 && abs(t.y) <= 0.5) { float z = q.uv.x; float2 pan = clamp(q.uv.yz, 0.5 / z, 1.0 - 0.5 / z); c = ui.sample(m, t / z + pan, bias(-0.5)).rgb; } }
+    } else if (q.look.z > 0.5) {
+        if (q.extra.y > 0.01) { float hd = box(p - q.hover.xy, q.hover.zw * 0.5, min(q.hover.z, q.hover.w) * 0.42); c += (1.0 - smoothstep(-0.002, 0.001, hd)) * 0.2 * q.extra.y; }
+        // the button you just pressed: it lights, and fades on its own
+        if (q.hoverFix.z > 0.01) { float pd = box(p - q.hit.xy, q.hit.zw * 0.5, min(q.hit.z, q.hit.w) * 0.34); c += ((1.0 - smoothstep(-0.0015, 0.0005, pd)) * 0.34 + exp(-max(pd, 0.0) * 130.0) * 0.16) * q.hoverFix.z * q.hitColor.rgb; }
+        // your hand shows through the window when it's in front of it
+        if (q.hoverFix.w > 0.01 && e.depth.x > 0.5) {
+            float2 hu = camUV(in.pos.xy, e), st = 1.6 / float2(real.get_width(), real.get_height()); float near = 0.0;
+            for (int i = 0; i < 5; i++) { float2 o = i == 0 ? float2(0.0) : float2(i < 3 ? st.x : -st.x, i % 2 == 0 ? st.y : -st.y); near += 1.0 - smoothstep(in.z - 0.16, in.z - 0.03, deep(hu + o, real)); }
+            float2 in1 = step(float2(0.0), hu) * step(hu, float2(1.0)); c = mix(c, tone(room.sample(s, hu).rgb, e) * 0.92, near * 0.2 * q.hoverFix.w * in1.x * in1.y);
+        }
+        float4 t = ui.sample(m, in.uv, bias(-0.6)); c = c * (1.0 - t.a) + t.rgb;
+    }
+    float2 up = nn, ld = normalize(float2(-0.5, -1.0)); float rim = smoothstep(-0.0016, -0.0004, d); float sp = pow(max(dot(up, ld), 0.0), 2.0) + 0.55 * pow(max(dot(up, -ld), 0.0), 3.0);
+    float glow = smoothstep(-0.011, 0.0, d) * (1.0 - rim);
+    c += (rim * (0.07 + 0.72 * sp) * 0.8 + glow * (0.015 + 0.13 * sp)) * (kind == 8 ? 0.9 : q.extra.x) + q.look.y * 0.06;
+    return float4(c * a * fade, a * fade);
+}
+
+// how much of this spot is in front of the real thing there, from the depth sensor
+static float inFront(VOut in, constant Eye& e, texture2d<float, access::read> real) {
+    float2 u = camUV(in.pos.xy, e); if (any(u < 0.0) || any(u > 1.0)) { return 1.0; }
+    float2 s = float2(real.get_width(), real.get_height()), p = u * s - 0.5, f = fract(p); int2 b = int2(floor(p)), m = int2(s) - 1; float v[4];
+    for (int i = 0; i < 4; i++) { float d = real.read(uint2(clamp(b + int2(i & 1, i >> 1), int2(0), m))).r; v[i] = (d < e.depth.y) ? 1.0 : smoothstep(-e.depth.z - 0.06, -e.depth.z + 0.02, d - in.z); }
+    return mix(mix(v[0], v[1], f.x), mix(v[2], v[3], f.x), f.y);
+}
+fragment float4 quadF(VOut in [[stage_in]], constant Eye& e [[buffer(0)]], constant Quad& q [[buffer(1)]], texture2d<float> room [[texture(0)]], texture2d<float> blur [[texture(1)]], texture2d<float> photo [[texture(2)]], texture2d<float> ui [[texture(3)]], texture2d<float, access::read> real [[texture(4)]], texture2d<float> mem [[texture(5)]], texture2d<float> planet [[texture(6)]], texture2d<float> ring [[texture(7)]], texture2d<float> sky [[texture(8)]]) {
+    float4 c = quadC(in, e, q, room, blur, photo, ui, mem, planet, ring, sky, real);
+    if (e.depth.x > 0.5 && q.hoverFix.y > 0.5) { c *= inFront(in, e, real); }
+    return c;
+}
+
+// a 3D print file standing in the room
+struct Mesh { float4x4 mvp; float4x4 turn; float4 color; float4 cut; };   // cut: height shown, layer height in the file, fade
+struct MOut { float4 pos [[position]]; float3 n; float3 p; float z; };
+vertex MOut meshV(uint i [[vertex_id]], const device float4* v [[buffer(0)]], constant Mesh& m [[buffer(1)]]) {
+    MOut o; float3 p = v[i * 2].xyz; o.pos = m.mvp * float4(p, 1); o.n = (m.turn * float4(v[i * 2 + 1].xyz, 0)).xyz; o.p = p; o.z = o.pos.w; return o;
+}
+fragment float4 meshF(MOut in [[stage_in]], bool front [[front_facing]], constant Eye& e [[buffer(0)]], constant Mesh& m [[buffer(1)]], texture2d<float, access::read> real [[texture(4)]]) {
+    if (in.p.y > m.cut.x) { discard_fragment(); }
+    float3 n = normalize(front ? in.n : -in.n);
+    float key = max(dot(n, normalize(float3(-0.5, 0.9, 0.55))), 0.0), fill = max(dot(n, normalize(float3(0.8, 0.1, 0.4))), 0.0);
+    float3 c = m.color.rgb * (0.26 + 0.72 * key + 0.2 * fill); if (!front) { c = mix(c * 0.45, float3(0.9, 0.45, 0.2) * (0.3 + 0.5 * key), 0.5); }
+    // fine lines where the printer's layers would be, only when you are close enough to see them
+    float line = in.p.y / m.cut.y, w = fwidth(line); if (w < 0.5) { c *= 1.0 - 0.16 * smoothstep(0.5 - w, 0.5, abs(fract(line) - 0.5)) * (1.0 - w * 2.0); }
+    float a = m.cut.z; if (e.depth.x > 0.5) { VOut v; v.pos = in.pos; v.uv = float2(0); v.z = in.z; a *= inFront(v, e, real); if (a < 0.01) { discard_fragment(); } }
+    return float4(c * a, a);
+}

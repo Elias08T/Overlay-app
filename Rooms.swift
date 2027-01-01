@@ -1,0 +1,301 @@
+import UIKit
+import simd
+
+/// What goes inside each window.
+extension Stage {
+    static let planets: [(String, RGB, RGB, Float, Bool)] = [("Saturn", RGB(hex: 0xe8d3a2), RGB(hex: 0xb08d5a), 0, true), ("Earth", RGB(hex: 0x3f7a45), RGB(hex: 0x1d4f8f), 1, false), ("Moon", RGB(hex: 0xa9a7a2), RGB(hex: 0x5e5c59), 2, false), ("Mars", RGB(hex: 0xc8663a), RGB(hex: 0x6d2f1c), 2, false), ("Jupiter", RGB(hex: 0xe2c7a0), RGB(hex: 0xa4643e), 0, false), ("Neptune", RGB(hex: 0x3f6fe0), RGB(hex: 0x2648a8), 0, false)]
+
+    func build() {
+        // browser: the page, with its bar above
+        let web = Panel("web", "Browser", 1.02, 0.605, px: 1400); web.home = V2(0, 0.04); web.dist = 1.3; web.corner = 0.018; web.fixedShape = true
+        add(web) { [weak self] p in self?.drawWebStart(p) }
+        web.onOpen = { [weak self] in guard let self else { return }; self.by["web"]!.isMedia = self.browser.web.url != nil; self.typingTo = self.browser.web.url != nil ? "web" : "webbar"; self.show("webbar", true) }
+        web.onClose = { [weak self] in self?.show("webbar", false); if self?.typingTo.hasPrefix("web") == true { self?.typingTo = "notes" } }
+        web.onTap = { [weak self] u in guard let self, self.browser.web.url != nil else { return }; self.typingTo = "web"; self.browser.tap(u) }
+        web.onScroll = { [weak self] d in guard let self, self.browser.web.url != nil else { return }; self.browser.scroll(V2(d.x, d.y), at: V2(0.5, 0.5)) }
+        let bar = Panel("webbar", "Address", 0.9, 0.075, px: 1400); bar.home = V2(0, 0.34); bar.dist = 1.25; bar.corner = 0.037; bar.fixedShape = true
+        add(bar) { [weak self] p in self?.drawWebBar(p) }
+
+        let cl = Panel("claude", "Claude", 1.02, 0.605, px: 1400); cl.home = V2(0.02, 0.05); cl.dist = 1.3; cl.corner = 0.018; cl.fixedShape = true
+        add(cl) { p in p.text("Opening Claude", p.w / 2, p.h / 2, 48, .light, align: 1) }
+        cl.onOpen = { [weak self] in guard let self else { return }; if self.claude.web.url == nil { self.claude.go("https://claude.ai/new") }; self.typingTo = "claude"; self.show("claudebar", true) }
+        cl.onClose = { [weak self] in self?.show("claudebar", false); if self?.typingTo == "claude" { self?.typingTo = "notes" } }
+        cl.onTap = { [weak self] u in self?.typingTo = "claude"; self?.claude.tap(u); self?.redraw("keys") }
+        cl.onScroll = { [weak self] d in self?.claude.scroll(d, at: V2(0.55, 0.45)) }
+        let cb = Panel("claudebar", "Claude bar", 0.72, 0.075, px: 1120); cb.home = V2(0.02, 0.35); cb.dist = 1.25; cb.corner = 0.037; cb.fixedShape = true
+        add(cb) { [weak self] p in
+            guard let self else { return }; let b = p.h - 24
+            p.button(CGRect(x: 16, y: 12, width: b, height: b), "", size: 34, symbol: "arrow.clockwise") { [weak self] in self?.claude.web.reload() }
+            p.button(CGRect(x: 28 + b, y: 12, width: 420, height: b), "Show Claude my view", size: 34) { [weak self] in self?.showClaude() }
+            p.button(CGRect(x: 460 + b, y: 12, width: 230, height: b), "New chat", size: 34) { [weak self] in self?.claude.go("https://claude.ai/new") }
+            p.button(CGRect(x: 702 + b, y: 12, width: 160, height: b), "Send", size: 34) { [weak self] in self?.claude.enter() }
+            p.button(CGRect(x: p.w - 16 - b, y: 12, width: b, height: b), "", on: self.by["keys"]?.open == true, size: 34, symbol: "keyboard") { [weak self] in self?.show("keys") }
+        }
+        let zoom = Panel("zoom", "Zoom", 0.5, 0.36); zoom.dist = 1.0; zoom.home = V2(0, 0.02); zoom.zoom = 2.5; add(zoom)
+        zoom.onTap = { [weak zoom] _ in guard let z = zoom else { return }; z.zoom = z.zoom < 2.9 ? 3.5 : z.zoom < 4.5 ? 5 : 2 }
+        zoom.onScroll = { [weak zoom] d in guard let z = zoom else { return }; z.zoom = clamp(z.zoom * expf(d.y * 1.4), 1.2, 8) }
+        let model = Panel("model", "3D print", 0.4, 0.24, px: 900); model.dist = 0.9; model.home = V2(0, -0.08); model.fixedShape = true
+        add(model) { p in p.text("No 3D file yet", p.w / 2, p.h * 0.42, 50, .medium, align: 1); p.text("Add an STL from the start screen.", p.w / 2, p.h * 0.6, 34, .regular, p.soft, align: 1) }
+        model.onOpen = { [weak self] in self?.show("modelbar", true) }; model.onClose = { [weak self] in self?.show("modelbar", false) }
+        let mb = Panel("modelbar", "3D print bar", 0.62, 0.17, px: 1240); mb.dist = 0.9; mb.home = V2(0, 0.28); mb.fixedShape = true
+        add(mb) { [weak self] p in
+            guard let self, let m = self.by["model"] else { return }
+            let s = self.solid?.size ?? V3(0, 0, 0), mm = s * 1000
+            p.text(self.solid?.name ?? "No file", 50, 62, 40, .semibold, max: 560)
+            p.text(String(format: "%.0f × %.0f × %.0f mm, shown at %.0f%%", mm.x, mm.z, mm.y, m.scale * 100), 50, 118, 32, .regular, p.soft, max: 760)
+            p.button(CGRect(x: p.w - 250, y: 36, width: 200, height: 84), "Next file", size: 32) { [weak self] in guard let self, !self.solids.isEmpty else { return }; self.solidAt = (self.solidAt + 1) % self.solids.count; self.openSolid(show: false) }
+            p.button(CGRect(x: 50, y: 206, width: 230, height: 92), "Real size", on: abs(m.scale - 1) < 0.001, size: 34) { [weak self] in m.scale = 1; self?.redraw("modelbar") }
+            p.button(CGRect(x: 296, y: 206, width: 230, height: 92), "On the floor", size: 34) { [weak self] in self?.standOnFloor() }
+            p.text("Layers", 566, 252, 34, .regular, p.soft)
+            p.button(CGRect(x: 696, y: 206, width: 110, height: 92), "", size: 32, symbol: "minus", repeats: true) { [weak self] in guard let self else { return }; self.cut = max(0.02, self.cut - 0.03) }
+            p.slider(834, 252, 220, CGFloat(self.cut))
+            p.button(CGRect(x: 1082, y: 206, width: 110, height: 92), "", size: 32, symbol: "plus", repeats: true) { [weak self] in guard let self else { return }; self.cut = min(1, self.cut + 0.03) }
+        }
+        let places = Panel("places", "Places", 0.62, 0.53, px: 1240); places.home = V2(0, 0.06); places.fixedShape = true
+        add(places) { [weak self] p in
+            guard let self else { return }
+            p.text(self.going == nil ? "Go somewhere" : "On the way. The first trip takes a moment.", 56, 78, 46, .light, max: p.w - 440)
+            if self.around { p.button(CGRect(x: p.w - 380, y: 36, width: 330, height: 84), "Back to my room", on: true, size: 32) { [weak self] in self?.setAround(false) } }
+            for (i, q) in Stage.places.enumerated() {
+                let w = (p.w - 112 - 40) / 3, r = CGRect(x: 56 + CGFloat(i % 3) * (w + 20), y: 146 + CGFloat(i / 3) * 270, width: w, height: 250)
+                p.button(r, "", on: self.going == i, radius: 40) { [weak self] in self?.goTo(i) }
+                p.symbol(q.1, r.midX, r.midY - 34, 74, i == 2 ? UIColor(red: 0.85, green: 0.45, blue: 0.3, alpha: 1) : p.ink); p.text(q.0, r.midX, r.maxY - 52, 33, .regular, align: 1, max: w - 30)
+            }
+            p.text("Photos: P. Horálek/ESO, T. Matsopoulos/ESO (CC BY 4.0), NASA/JPL-Caltech/MSSS/ASU. Planets: Solar System Scope (CC BY 4.0)", 56, p.h - 68, 23, .regular, p.soft, max: p.w - 112)
+        }
+        let setup = Panel("setup", "Setup", 0.6, 0.43, px: 1200); setup.home = V2(0, 0.05); setup.dist = 1.15; setup.fixedShape = true; add(setup) { [weak self] p in self?.drawSetup(p) }
+        let ctr = Panel("center", "Controls", 0.34, 0.475, px: 1000); ctr.fixedShape = true; ctr.corner = 0.05; add(ctr) { [weak self] p in self?.drawCenter(p) }
+        let cap = Panel("caption", "Captions", 0.62, 0.11, px: 1240); cap.home = V2(0, -0.3); cap.dist = 1.2; cap.corner = 0.03; cap.fixedShape = true; add(cap) { [weak self] p in self?.drawCaption(p) }
+        let board = Panel("board", "Write", 0.95, 0.56, px: 1330); board.home = V2(0, 0.06); board.dist = 0.95; board.corner = 0.02; board.fixedShape = true; add(board) { [weak self] p in self?.drawBoard(p) }
+        board.onOpen = { [weak self] in self?.show("boardbar", true) }; board.onClose = { [weak self] in self?.show("boardbar", false) }
+        let bbar = Panel("boardbar", "Ink", 0.94, 0.075, px: 1410); bbar.home = V2(0, -0.37); bbar.dist = 0.9; bbar.corner = 0.037; bbar.fixedShape = true; add(bbar) { [weak self] p in self?.drawBoardBar(p) }
+        let portal = Panel("portal", "Portal", 0.9, 0.6); portal.home = V2(0, 0.06); portal.dist = 1.5; portal.corner = 0.03; add(portal); portal.onTap = { [weak self] _ in self?.nextPlanet() }
+        let today = Panel("today", "Today", 0.42, 0.42, px: 900); today.home = V2(-0.42, 0.08); today.onOpen = { [weak self] in self?.day.read() }; add(today) { [weak self] p in self?.drawToday(p) }
+        let bn = Panel("banner", "Banner", 0.5, 0.082, px: 1250); bn.home = V2(0, 0.3); bn.dist = 0.95; bn.corner = 0.041; bn.fixedShape = true
+        add(bn) { [weak self] p in
+            guard let q = self?.say else { return }
+            p.symbol(q.0, 92, p.h / 2, 52, p.accent); p.text(q.1, 170, q.2.isEmpty ? p.h / 2 : p.h * 0.34, 42, .semibold, max: p.w - 230); p.text(q.2, 170, p.h * 0.69, 33, .regular, p.soft, max: p.w - 230)
+        }
+        let lap = Panel("laptop", "Laptop", 0.98, 0.56, px: 1200); lap.home = V2(0, 0.05); lap.dist = 1.3; lap.corner = 0.016
+        add(lap) { [weak self] p in self?.drawLaptop(p) }
+        lap.isMedia = true
+        lap.onOpen = { [weak self] in self?.laptop.listen(); self?.typingTo = "laptop" }
+        lap.onClose = { [weak self] in if self?.typingTo == "laptop" { self?.typingTo = "notes" } }
+        var held = false
+        lap.onPointer = { [weak self] u, down in
+            guard let self, self.laptop.connected, let l = self.by["laptop"] else { return }
+            // undo the fit and zoom, so the spot matches the laptop's own screen
+            var t = u - V2(0.5, 0.5); let sa = l.w / l.h, ca = self.laptop.aspect; if ca > sa { t.y *= ca / sa } else { t.x *= sa / ca }
+            let z = l.zoom; if z > 1.01, !down { l.pan += (V2(0.5, 0.5) + (u - V2(0.5, 0.5)) * 1.3 - l.pan) * 0.06 }
+            let pan = simd_clamp(l.pan, V2(repeating: 0.5 / z), V2(repeating: 1 - 0.5 / z)), q = t / z + pan
+            guard q.x >= 0, q.x <= 1, q.y >= 0, q.y <= 1 else { return }
+            self.typingTo = "laptop"
+            self.laptop.point(q, now: CACurrentMediaTime(), force: down != held)
+            if down != held { held = down; self.laptop.press(down) }
+        }
+        let film = Panel("film", "Video", 0.98, 0.55, px: 1000); film.home = V2(0, 0.06); film.dist = 1.45; film.corner = 0.016; film.isMedia = true
+        add(film) { [weak self] p in p.text(self?.playerOut == nil ? "No video yet" : "Loading", p.w / 2, p.h * 0.45, 46, .medium, align: 1); p.text("Add one from the start screen.", p.w / 2, p.h * 0.55, 30, .regular, p.soft, align: 1) }
+        film.onOpen = { [weak self] in self?.player.play() }; film.onClose = { [weak self] in self?.player.pause() }
+        film.onTap = { [weak self] _ in guard let q = self?.player else { return }; q.rate > 0 ? q.pause() : q.play() }
+
+        let notes = Panel("notes", "Notes", 0.5, 0.38, px: 1000); notes.home = V2(0.36, 0.06); notes.onOpen = { [weak self] in self?.typingTo = "notes" }
+        add(notes) { [weak self] p in self?.drawNotes(p) }; notes.onTap = { [weak self] _ in self?.typingTo = "notes"; self?.redraw("keys") }
+        let photo = Panel("photo", "Photos", 0.56, 0.44, px: 1100); photo.home = V2(0.05, 0.08); add(photo) { [weak self] p in self?.drawPhotos(p) }
+        let clock = Panel("clock", "Clock", 0.36, 0.27, px: 800); clock.home = V2(0.45, 0.08); add(clock) { [weak self] p in self?.drawClock(p) }
+        let planet = Panel("planet", "Planet", 0.34, 0.34); planet.isPlanet = true; planet.fixedShape = true; planet.home = V2(-0.3, 0); planet.dist = 1.0; add(planet); planet.onTap = { [weak self] _ in self?.nextPlanet() }
+        let keys = Panel("keys", "Keyboard", 0.76, 0.3, px: 1500); keys.home = V2(0, -0.26); keys.dist = 0.95; keys.corner = 0.03; keys.fastPress = true
+        // opens right under what you're typing into
+        keys.onOpen = { [weak self] in
+            guard let self, let k = self.by["keys"], let t = self.by[self.typingTo == "webbar" ? "web" : self.typingTo], t.open, t.wall == nil else { return }
+            let a = angles(simd_normalize(t.pos - self.head.position)), d = simd_length(t.pos - self.head.position), low = atan2f(t.h * self.sizeOf(t) / 2, d)
+            k.pos = self.head.position + direction(a.yaw, clamp(a.pitch - low - 0.24, -0.75, 0.2)) * k.dist; k.shownPos = k.pos; k.facing = self.head.position
+        }
+        add(keys) { [weak self] p in self?.drawKeys(p) }
+        let fit = Panel("fit", "Settings", 0.6, 0.61, px: 1200); fit.home = V2(0.04, 0.03); fit.fixedShape = true; add(fit) { [weak self] p in self?.drawSettings(p) }
+        let guide = Panel("guide", "Your hands", 0.54, 0.44, px: 1080); guide.home = V2(0, 0.08); guide.fixedShape = true; add(guide) { [weak self] p in self?.drawGuide(p) }
+        let dock = Panel("dock", "Dock", 1.0, 0.1, px: 1800); dock.isDock = true; dock.corner = 0.05; dock.fixedShape = true; add(dock) { [weak self] p in self?.drawDock(p) }
+        dock.repaint(set)
+    }
+
+    private func drawDock(_ p: Pen) {
+        let items = Stage.actions.prefix(11), s = p.w / CGFloat(items.count)
+        for (i, a) in items.enumerated() {
+            let x = (CGFloat(i) + 0.5) * s, on = by[a.0]?.open == true
+            p.symbol(a.2, x, p.h * 0.37, 50, on ? p.accent : p.ink)
+            p.text(a.1, x, p.h * 0.76, 24 * CGFloat(0.8 + set.textSize / 60), .regular, p.soft, align: 1, max: s - 6)
+            if on { p.dot(x, p.h - 13, 4.5, p.accent) }
+            p.hits.append(Hit(rect: CGRect(x: CGFloat(i) * s, y: 0, width: s, height: p.h), repeats: false) { [weak self] in self?.show(a.0) })
+        }
+    }
+    private func drawWebStart(_ p: Pen) {
+        p.text("Where to?", p.w / 2, p.h * 0.14, 58, .light, align: 1)
+        for (i, q) in Browser.start.enumerated() {
+            let w: CGFloat = 330, r = CGRect(x: p.w / 2 - w * 1.5 - 24 + CGFloat(i % 3) * (w + 24), y: p.h * 0.27 + CGFloat(i / 3) * 190, width: w, height: 170)
+            p.button(r, "", radius: 34) { [weak self] in self?.browser.go(q.2); self?.by["web"]?.isMedia = true; self?.typingTo = "web"; self?.redraw("webbar") }
+            p.symbol(q.1, r.midX, r.midY - 24, 54, p.ink); p.text(q.0, r.midX, r.maxY - 38, 32, .regular, align: 1)
+        }
+    }
+    private func drawToday(_ p: Pen) {
+        let f = DateFormatter(); f.setLocalizedDateFormatFromTemplate("EEEEMMMMd"); p.text(f.string(from: Date()), 56, 74, 46, .medium, max: p.w - 260)
+        let b = UIDevice.current.batteryLevel; if b >= 0 { p.text("\(Int((b * 100).rounded()))%", p.w - 56, 74, 34, .regular, p.soft, align: 2) }
+        let size = 34 * CGFloat(set.textSize / 10), row = size * 2.9, n = max(1, Int((p.h - 150) / row))
+        if !day.allowed { p.text("Calendar is off for Overlay.", 56, 170, 34, .regular, p.soft, max: p.w - 112); p.text("Turn it on in the iPhone's Settings.", 56, 220, 34, .regular, p.soft, max: p.w - 112); return }
+        if day.events.isEmpty { p.text("Nothing else in the next week", 56, 180, 36, .regular, p.soft, max: p.w - 112) }
+        for (i, e) in day.events.prefix(n).enumerated() { let y = 150 + row * CGFloat(i); e.color.setFill(); p.rounded(CGRect(x: 56, y: y + 6, width: 7, height: row - 26), 4).fill(); p.text(e.title, 84, y + row * 0.27, size, .medium, max: p.w - 140); p.text(e.when, 84, y + row * 0.62, size * 0.82, .regular, p.soft, max: p.w - 140) }
+    }
+    private func drawWebBar(_ p: Pen) {
+        let b = p.h - 24, go = browser.web.url != nil
+        p.button(CGRect(x: 16, y: 12, width: b, height: b), "", size: 34, symbol: "chevron.left") { [weak self] in self?.browser.web.goBack() }
+        p.button(CGRect(x: 28 + b, y: 12, width: b, height: b), "", size: 34, symbol: "arrow.clockwise") { [weak self] in self?.browser.web.reload() }
+        p.button(CGRect(x: 40 + b * 2, y: 12, width: p.w - 92 - b * 4, height: b), typingTo == "webbar" && !typed.isEmpty ? typed : go ? browser.address : "Search or type an address", on: typingTo == "webbar", size: 34) { [weak self] in self?.typingTo = "webbar"; self?.typed = ""; self?.show("keys", true); self?.redraw("keys") }
+        p.button(CGRect(x: p.w - 28 - b * 2, y: 12, width: b, height: b), "", size: 34, symbol: "keyboard") { [weak self] in self?.show("keys") }
+        p.button(CGRect(x: p.w - 16 - b, y: 12, width: b, height: b), "", size: 34, symbol: "square.grid.2x2") { [weak self] in guard let self else { return }; self.by["web"]!.isMedia.toggle(); self.by["web"]!.repaint(self.set) }
+    }
+    private func drawLaptop(_ p: Pen) {
+        p.c.setFillColor(UIColor(red: 0.07, green: 0.08, blue: 0.1, alpha: 1).cgColor); p.c.fill(CGRect(x: 0, y: 0, width: p.w, height: p.h))
+        let a = Laptop.address
+        p.text("Connect your laptop", p.w / 2, p.h * 0.2, 54, .light, .white, align: 1)
+        p.text(a.isEmpty ? "Join your Wi-Fi first" : a, p.w / 2, p.h * 0.42, 74, .medium, Palette.at(set.accentColor).ui(), align: 1)
+        p.text("Code  " + laptop.pin, p.w / 2, p.h * 0.56, 54, .regular, .white, align: 1)
+        p.text("Open Overlay Laptop on the laptop and type these in.", p.w / 2, p.h * 0.74, 32, .regular, UIColor(white: 1, alpha: 0.7), align: 1)
+        p.text("Only use this on your own Wi-Fi.", p.w / 2, p.h * 0.82, 28, .regular, UIColor(white: 1, alpha: 0.5), align: 1)
+    }
+    private func drawNotes(_ p: Pen) {
+        p.text("Notes", 56, 66, 30, .medium, p.soft)
+        let size = 36 * CGFloat(set.textSize / 10), f = p.font(size), lh = f.lineHeight * 1.2; var lines: [String] = []
+        for para in note.components(separatedBy: "\n") {
+            var l = ""
+            for w in para.split(separator: " ", omittingEmptySubsequences: false).map(String.init) { let t = l.isEmpty ? w : l + " " + w; if p.width(t, f) > p.w - 112, !l.isEmpty { lines.append(l); l = w } else { l = t } }
+            lines.append(l)
+        }
+        let room = max(1, Int((p.h - 130) / lh)), v = lines.suffix(room)
+        if note.isEmpty { p.text("Type or talk", 56, 120 + lh / 2, size, .regular, p.soft) }
+        for (i, l) in v.enumerated() { p.text(l, 56, 120 + lh * (CGFloat(i) + 0.5), size) }
+        if let l = v.last { p.accent.setFill(); UIBezierPath(rect: CGRect(x: 59 + p.width(l, f), y: 120 + lh * CGFloat(v.count - 1) + lh * 0.14, width: 4, height: lh * 0.72)).fill() }
+        p.button(CGRect(x: p.w - 190, y: 34, width: 140, height: 64), "Clear", size: 28) { [weak self] in self?.note = ""; UserDefaults.standard.set("", forKey: "note") }
+    }
+    private func drawPhotos(_ p: Pen) {
+        guard let t = photoThumb else { p.text("No photos yet", p.w / 2, p.h * 0.45, 48, .regular, align: 1); p.text("Add some from the start screen.", p.w / 2, p.h * 0.54, 32, .regular, p.soft, align: 1); return }
+        let r = CGRect(x: 30, y: 30, width: p.w - 60, height: p.h - 178), k = max(r.width / t.size.width, r.height / t.size.height), s = CGSize(width: t.size.width * k, height: t.size.height * k)
+        p.c.saveGState(); UIBezierPath(roundedRect: r, cornerRadius: 28).addClip(); t.draw(in: CGRect(x: r.midX - s.width / 2, y: r.midY - s.height / 2, width: s.width, height: s.height)); p.c.restoreGState()
+        let y = p.h - 118
+        p.button(CGRect(x: 30, y: y, width: 90, height: 88), "", size: 36, symbol: "chevron.left") { [weak self] in self?.step(-1) }
+        p.button(CGRect(x: 136, y: y, width: 90, height: 88), "", size: 36, symbol: "chevron.right") { [weak self] in self?.step(1) }
+        p.button(CGRect(x: p.w / 2 - 195, y: y, width: 390, height: 88), around ? "Back to my room" : "Put it around me", on: around, size: 35) { [weak self] in guard let self else { return }; self.setAround(!self.around) }
+        p.button(CGRect(x: p.w - 200, y: y, width: 170, height: 88), "Remove", size: 32) { [weak self] in self?.removePhoto() }
+    }
+    private func drawClock(_ p: Pen) {
+        let z = min(p.w / 800, p.h / 600), d = Date(), f = DateFormatter(); f.dateFormat = set.clock24 ? "HH:mm" : "h:mm"
+        p.text(f.string(from: d), p.w / 2, p.h * 0.33, 205 * z, .ultraLight, align: 1)
+        f.setLocalizedDateFormatFromTemplate("EEEEMMMMd"); p.text(f.string(from: d), p.w / 2, p.h * 0.57, 38 * z, .regular, p.soft, align: 1)
+        let left = Int(ceil(max(0, timerEnds.map { $0 - CACurrentMediaTime() } ?? timerLength))), t = String(format: "%d:%02d", left / 60, left % 60), y = p.h * 0.72
+        p.button(CGRect(x: p.w / 2 - 340 * z, y: y, width: 130 * z, height: 100 * z), "", size: 36 * z, symbol: "minus") { [weak self] in guard let self else { return }; self.timerLength = max(60, self.timerLength - 60) }
+        p.button(CGRect(x: p.w / 2 - 190 * z, y: y, width: 380 * z, height: 100 * z), (timerEnds != nil ? "Stop  " : "Timer  ") + t, on: timerEnds != nil, size: 38 * z) { [weak self] in guard let self else { return }; self.timerEnds = self.timerEnds == nil ? CACurrentMediaTime() + self.timerLength : nil }
+        p.button(CGRect(x: p.w / 2 + 210 * z, y: y, width: 130 * z, height: 100 * z), "", size: 36 * z, symbol: "plus") { [weak self] in guard let self else { return }; self.timerLength = min(7200, self.timerLength + 60) }
+    }
+    private func drawKeys(_ p: Pen) {
+        let g: CGFloat = 14, kh = (p.h - 60 - 3 * g) / 4, kw = (p.w - 60 - 9 * g) / 10, rows = symbols ? ["1234567890", "-/:;()$&@\"", ".,?!'+=#"] : ["qwertyuiop", "asdfghjkl", "zxcvbnm"], fs = min(54, kh * 0.46)
+        for (i, r) in rows.enumerated() {
+            let n = CGFloat(r.count), x0 = (p.w - (n * kw + (n - 1) * g)) / 2
+            for (j, c) in r.enumerated() { let t = caps && !symbols ? String(c).uppercased() : String(c); p.button(CGRect(x: x0 + CGFloat(j) * (kw + g), y: 30 + CGFloat(i) * (kh + g), width: kw, height: kh), t, size: fs, radius: 24) { [weak self] in self?.type(t) } }
+        }
+        let y3 = 30 + 2 * (kh + g), y4 = 30 + 3 * (kh + g), s = fs * 0.72
+        if !symbols { p.button(CGRect(x: 30, y: y3, width: kw * 1.25, height: kh), "", on: caps, size: s, symbol: "shift", radius: 24) { [weak self] in self?.caps.toggle() } }
+        p.button(CGRect(x: p.w - 30 - kw * 1.25, y: y3, width: kw * 1.25, height: kh), "", size: s, symbol: "delete.left", repeats: true, radius: 24) { [weak self] in self?.erase() }
+        p.button(CGRect(x: 30, y: y4, width: kw * 1.4, height: kh), symbols ? "abc" : "123", size: s, radius: 24) { [weak self] in self?.symbols.toggle() }
+        p.button(CGRect(x: 30 + kw * 1.4 + g, y: y4, width: kw, height: kh), "", on: voice.on, size: s, symbol: "mic", radius: 24) { [weak self] in self?.voice.toggle() }
+        let to = ["notes": "Notes", "web": "Page", "claude": "Claude", "webbar": "Address", "laptop": "Laptop"][typingTo] ?? "Notes"
+        p.button(CGRect(x: 30 + kw * 2.4 + g * 2, y: y4, width: kw * 1.6, height: kh), to, size: s * 0.8, radius: 24) { [weak self] in guard let self else { return }; let all = ["notes", "web", "webbar", "claude", "laptop"].filter { $0 == "notes" || self.by[$0]?.open == true }; self.typingTo = all[((all.firstIndex(of: self.typingTo) ?? 0) + 1) % all.count]; self.redraw("webbar") }
+        p.button(CGRect(x: 30 + kw * 4 + g * 3, y: y4, width: p.w - 60 - kw * 7 - g * 5, height: kh), "space", size: s, radius: 24) { [weak self] in self?.type(" ") }
+        p.button(CGRect(x: p.w - 30 - kw * 3 - g, y: y4, width: kw * 1.7, height: kh), "return", size: s, radius: 24) { [weak self] in self?.enterKey() }
+        p.button(CGRect(x: p.w - 30 - kw * 1.3, y: y4, width: kw * 1.3, height: kh), "", size: s, symbol: "keyboard.chevron.compact.down", radius: 24) { [weak self] in self?.show("keys", false) }
+    }
+    private func drawGuide(_ p: Pen) {
+        p.text("Your hands", 60, 88, 52, .light)
+        for (i, l) in [("Move your hand", "the dot follows it"), ("Pinch", "press what the dot is on"), ("Hold the bar", "move that window"), ("Tap the bar", "lay it flat on the wall"), ("Pinch a corner", "stretch it to any shape"), ("Pinch both, pull apart", "hold 2 seconds to zoom"), ("Palm up", "opens your controls"), ("Flip your wrist twice", "bring everything back")].enumerated() { let y = 160 + CGFloat(i) * 68; p.text(l.0, 60, y, 36, .medium); p.text(l.1, p.w - 60, y, 32, .regular, p.soft, align: 2) }
+        p.button(CGRect(x: p.w / 2 - 150, y: p.h - 138, width: 300, height: 90), "Got it", on: true) { [weak self] in UserDefaults.standard.set(true, forKey: "seenGuide"); self?.show("guide", false) }
+    }
+
+    // MARK: settings
+    private func drawSettings(_ p: Pen) {
+        let tabs = ["Themes", "Look", "Room", "Comfort", "Hands", "More"], tw = (p.w - 76) / CGFloat(tabs.count)
+        for (i, t) in tabs.enumerated() { p.button(CGRect(x: 38 + CGFloat(i) * tw, y: 34, width: tw - 10, height: 74), t, on: tab == i, size: 31) { [weak self] in self?.tab = i } }
+        var y: CGFloat = 166
+        let L: CGFloat = 60, X: CGFloat = 470, row: CGFloat = 86
+        func name(_ t: String) { p.text(t, L, y + 38, 36) }
+        func slide(_ t: String, _ k: WritableKeyPath<Settings, Float>, _ lo: Float, _ hi: Float, _ st: Float = 1) {
+            name(t); p.slider(X, y + 38, 400, CGFloat((set[keyPath: k] - lo) / (hi - lo)))
+            p.button(CGRect(x: 920, y: y, width: 100, height: 74), "", size: 30, symbol: "minus") { [weak self] in guard let self else { return }; self.set[keyPath: k] = clamp(self.set[keyPath: k] - st, lo, hi); self.redrawAll() }
+            p.button(CGRect(x: 1036, y: y, width: 100, height: 74), "", size: 30, symbol: "plus") { [weak self] in guard let self else { return }; self.set[keyPath: k] = clamp(self.set[keyPath: k] + st, lo, hi); self.redrawAll() }
+            y += row
+        }
+        func choose(_ t: String, _ k: WritableKeyPath<Settings, Int>, _ o: [String], _ then: ((Int) -> Void)? = nil) {
+            name(t); let w = (1136 - X) / CGFloat(o.count)
+            for (i, v) in o.enumerated() { p.button(CGRect(x: X + CGFloat(i) * w, y: y, width: w - 10, height: 74), v, on: set[keyPath: k] == i, size: 30) { [weak self] in guard let self else { return }; self.set[keyPath: k] = i; then?(i); self.drawChips(); self.redrawAll() } }
+            y += row
+        }
+        func yes(_ t: String, _ k: WritableKeyPath<Settings, Bool>, _ o: [String] = ["Off", "On"]) {
+            name(t); let w = (1136 - X) / 2
+            for (i, v) in o.enumerated() { p.button(CGRect(x: X + CGFloat(i) * w, y: y, width: w - 10, height: 74), v, on: set[keyPath: k] == (i == 1), size: 30) { [weak self] in self?.set[keyPath: k] = i == 1; self?.redrawAll() } }
+            y += row
+        }
+        switch tab {
+        case 0:
+            for (i, t) in Theme.all.enumerated() {
+                let w = (p.w - 120 - 40) / 3, r = CGRect(x: 60 + CGFloat(i % 3) * (w + 20), y: y + CGFloat(i / 3) * 142, width: w, height: 124)
+                p.button(r, "", radius: 26) { [weak self] in guard let self else { return }; t.apply(&self.set); self.drawChips(); self.redrawAll() }
+                p.text(t.name, r.minX + 28, r.minY + 40, 34)
+                for (j, c) in [t.glass, t.button, t.pointer, t.accent].enumerated() { p.dot(r.minX + 42 + CGFloat(j) * 44, r.minY + 88, 14, Palette.at(c).ui()) }
+            }
+            y += 302
+            p.text("Or color each part yourself", L, y + 22, 30, .regular, p.soft); y += 54
+            let parts: [(String, WritableKeyPath<Settings, Int>)] = [("Glass", \.glassColor), ("Buttons", \.buttonColor), ("Pointer", \.pointerColor), ("Text", \.textColor), ("Accent", \.accentColor)], w = (p.w - 120) / 5
+            for (i, q) in parts.enumerated() { p.button(CGRect(x: 60 + CGFloat(i) * w, y: y, width: w - 12, height: 82), q.0, on: pick == i, size: 32) { [weak self] in self?.pick = i }; p.dot(60 + CGFloat(i) * w + w / 2, y + 100, 9, Palette.at(set[keyPath: q.1]).ui()) }
+            y += 132; let k = parts[pick].1, n = Palette.colors.count, cw = (p.w - 120) / CGFloat(n)
+            for (i, c) in Palette.colors.enumerated() {
+                let x = 60 + (CGFloat(i) + 0.5) * cw; p.dot(x, y + 44, 34, c.ui())
+                UIColor(white: 1, alpha: 0.3).setStroke(); let o = UIBezierPath(ovalIn: CGRect(x: x - 34, y: y + 10, width: 68, height: 68)); o.lineWidth = 1.5; o.stroke()
+                if set[keyPath: k] == i { p.ink.setStroke(); let r = UIBezierPath(ovalIn: CGRect(x: x - 44, y: y, width: 88, height: 88)); r.lineWidth = 5; r.stroke() }
+                p.hits.append(Hit(rect: CGRect(x: x - cw / 2, y: y - 8, width: cw, height: 104), repeats: false) { [weak self] in guard let self else { return }; self.set[keyPath: k] = i; self.drawChips(); self.redrawAll() })
+            }
+            y += 112; choose("Font", \.font, ["System", "Round", "Serif", "Code"])
+        case 1:
+            slide("Text size", \.textSize, 7, 20); slide("Window size", \.windowSize, 6, 20); slide("Glass darkness", \.glassDark, 0, 9); slide("Glass blur", \.glassBlur, 0, 10); slide("Roundness", \.round, 0, 10); slide("Edge bend", \.bend, 0, 10); slide("Edge shine", \.rim, 0, 10); slide("Shadow", \.shadow, 0, 10)
+            choose("Button shape", \.buttonShape, ["Round", "Soft", "Square"]); choose("Button fill", \.buttonFill, ["Thin line", "Soft", "Solid"]); yes("Stick to walls", \.walls); yes("Window shape", \.freeShape, ["Keep", "Any"])
+        case 2:
+            slide("Brightness", \.bright, 2, 14); slide("Warmth", \.warm, 0, 10); slide("Color", \.color, 0, 18, 2); slide("Sharpness", \.sharp, 0, 10); slide("Edge fade", \.edgeFade, 0, 5)
+            choose("Lens", \.lens, ["Walk", "Wide", "Auto"]) { [weak self] i in if i < 2 { self?.change(to: i == 0 ? .walk : .wide) } }
+            yes("Past the camera", \.fill, ["Blur", "Fill with my room"]); yes("Night light in the dark", \.nightLight); yes("Real things in front", \.solid, ["Ignore", "Cover windows"])
+            p.text("Walk pins windows to your room. Wide sees more, best sitting still.", L, y + 24, 28, .regular, p.soft)
+            p.text("Auto picks by how you move. The picture pauses for a moment when it changes.", L, y + 64, 28, .regular, p.soft)
+            p.text("\(camera.note). Drawing \(Int(fps)) fps, hands \(Int(handLag * 1000)) ms", L, y + 124, 28, .regular, p.soft)
+        case 3:
+            slide("Eye spacing", \.eyeGap, 0, 8); slide("Room size", \.roomSize, 7, 14, 0.5); slide("Dock height", \.dockHeight, 0, 10); choose("Dock", \.dock, ["Always", "Look down", "Off"])
+            p.text("Seeing double? Change eye spacing one step at a time.", L, y + 24, 30, .regular, p.soft)
+            p.text("Room size changes how big the world looks. 10 is true to life.", L, y + 68, 30, .regular, p.soft)
+        case 4:
+            choose("Aim with", \.aim, ["Hand dot", "Looking", "Touch"]); slide("Dot speed", \.dotSpeed, 1, 10); choose("Pointer", \.pointerStyle, ["Dot", "Ring", "Cross", "Glow"]); slide("Pointer size", \.pointerSize, 1, 24); slide("Easier pinch", \.easyPinch, 0, 10); yes("Hold still to press", \.holdStill); yes("Lines over my hand", \.outline)
+            for (i, n) in ["Index", "Middle", "Ring", "Pinky"].enumerated() {
+                let x: CGFloat = i % 2 == 0 ? 60 : 610, yy = y + 6 + CGFloat(i / 2) * 88, all = Stage.actions.map { $0.0 }, at = all.firstIndex(of: set.fingers[i]) ?? 0
+                p.text(n, x, yy + 38, 32)
+                func turn(_ d: Int) -> () -> Void { { [weak self] in self?.set.fingers[i] = all[(at + d + all.count) % all.count]; self?.drawChips() } }
+                p.button(CGRect(x: x + 128, y: yy, width: 74, height: 74), "", size: 26, symbol: "chevron.left", turn(-1)); p.text(Stage.actions[at].1, x + 318, yy + 38, 30, .medium, align: 1, max: 210); p.button(CGRect(x: x + 434, y: yy, width: 74, height: 74), "", size: 26, symbol: "chevron.right", turn(1))
+            }
+            y += 190; p.text("Wrist flips to recenter", L, y + 38, 34)
+            for n in [2, 3] { p.button(CGRect(x: X + CGFloat(n - 2) * 130, y: y, width: 118, height: 74), "\(n)", on: set.flips == n, size: 32) { [weak self] in self?.set.flips = n } }
+            p.button(CGRect(x: 770, y: y, width: 366, height: 74), "Show the guide", size: 30) { [weak self] in self?.show("guide", true) }
+        default:
+            slide("Laptop zoom", \.laptopZoom, 10, 30, 2); slide("Sounds", \.sounds, 0, 10); yes("Clock", \.clock24, ["12 hour", "24 hour"]); yes("Tap I can feel", \.taps)
+            name("Voice"); p.button(CGRect(x: X, y: y, width: 656, height: 74), voice.on ? "Listening. Say open notes" : "Start listening", on: voice.on, size: 30) { [weak self] in self?.voice.toggle() }; y += row
+            p.text("Try: open browser, close clock, recenter, hide all, layout one, search for anything.", L, y + 18, 27, .regular, p.soft); y += 58
+            name("Layouts")
+            for n in 1...3 { p.button(CGRect(x: X + CGFloat(n - 1) * 130, y: y, width: 118, height: 74), "\(n)", on: hasLayout(n), size: 34) { [weak self] in guard let self else { return }; if self.saving || !self.hasLayout(n) { self.saveLayout(n); self.saving = false } else { self.useLayout(n) } } }
+            p.button(CGRect(x: X + 400, y: y, width: 256, height: 74), saving ? "Pick a number" : "Save over", on: saving, size: 30) { [weak self] in self?.saving.toggle() }; y += row
+            p.text("Voice uses the microphone, so it can cut off a call with Claude.", L, y + 18, 27, .regular, p.soft); y += 40
+            p.text("Your windows also come back by themselves next time you open the app.", L, y + 18, 27, .regular, p.soft); y += 64
+            p.button(CGRect(x: 60, y: y + 100, width: 420, height: 80), "Run setup again", size: 31) { [weak self] in guard let self else { return }; self.show("fit", false); self.greeted = false; UserDefaults.standard.set(false, forKey: "setupDone"); self.greet() }
+            p.button(CGRect(x: 60, y: y, width: 420, height: 80), "Recenter now", size: 31) { [weak self] in self?.recenter() }
+            p.button(CGRect(x: 500, y: y, width: 420, height: 80), "Reset everything", size: 31) { [weak self] in guard let self else { return }; self.set = Settings(); for q in self.panels { q.scale = 1; q.w = q.w0; q.h = q.h0 }; self.change(to: .walk); self.drawChips(); self.redrawAll() }
+        }
+    }
+}
