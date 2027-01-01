@@ -1,0 +1,17 @@
+name: lab
+on: { push: { branches: [lab] } }
+jobs:
+  lab:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          mkdir -p im; B=https://storage.googleapis.com/mediapipe-tasks
+          curl -sfL -o im/women.jpg $B/hand_landmarker/woman_hands.jpg || true
+          curl -sfL -o im/thumb.jpg https://storage.googleapis.com/mediapipe-assets/thumb_up.jpg || true
+          curl -sfL -o im/hands.jpg https://storage.googleapis.com/mediapipe-assets/hands.jpg || true
+          curl -sfL -o im/pointing.jpg https://storage.googleapis.com/mediapipe-assets/pointing_up.jpg || true
+          curl -sfL -o im/victory.jpg https://storage.googleapis.com/mediapipe-assets/victory.jpg || true
+          curl -sfL -o im/fist.jpg https://storage.googleapis.com/mediapipe-assets/fist.jpg || true
+          ls -la im; swiftc -O hands.swift -o hands && ./hands im/*.jpg
