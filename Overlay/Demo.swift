@@ -8,6 +8,7 @@ extension Stage {
         let env = ProcessInfo.processInfo.environment, scene = env["OVERLAY_SCENE"] ?? "windows"
         guard let path = env["OVERLAY_ROOM"], let px = Stage.pixels(path, 1920, 1440) else { return }
         let wall = Wall(id: UUID(), place: M4(V4(1, 0, 0, 0), V4(0, 0, 1, 0), V4(0, -1, 0, 0), V4(0, 0, -2.6, 1)), center: V3(0, 0, 0), half: V2(4, 3), turn: 0, ceiling: false)
+        _ = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { print(scene, Int(CACurrentMediaTime()), "fps", Int(self?.fps ?? 0)); fflush(stdout) } }
         let t0 = CACurrentMediaTime(); var step = 0, hand: (V3, Bool, Bool)?
         _ = Timer.scheduledTimer(withTimeInterval: 1 / 60, repeats: true) { [weak self] _ in MainActor.assumeIsolated {
             guard let self else { return }

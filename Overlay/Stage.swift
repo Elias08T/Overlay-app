@@ -638,7 +638,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
         return best
     }
     func canWall(_ p: Panel) -> Bool { set.walls && camera.lensNow == .walk && p.id != "center" && p.id != "setup" && p.id != "keys" }
-    func sizeOf(_ p: Panel) -> Float { p.id == "model" ? p.scale * p.pop : p.id == "center" ? 1.15 * p.pop : p.scale * (p.isDock ? 0.5 + set.windowSize / 20 : set.windowSize / 10) * p.pop }
+    func sizeOf(_ p: Panel) -> Float { p.id == "model" ? p.scale * p.pop : p.id == "center" ? 1.15 * p.pop : p.id == "keys" ? p.scale * min(1.2, set.windowSize / 10) * p.pop : p.scale * (p.isDock ? 0.5 + set.windowSize / 20 : set.windowSize / 10) * p.pop }
 
     func handle(_ h: Hand, _ now: Double, _ dt: Float) {
         let other = h === hands[0] ? hands[1] : hands[0]
