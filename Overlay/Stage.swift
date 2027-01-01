@@ -1106,7 +1106,7 @@ final class Ticks {
             let (l, all) = Ticks.parts(k)
             if let b = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount((l + 0.1) * 44100)) {
                 b.frameLength = b.frameCapacity; let n = Int(b.frameLength); var w = [Double](repeating: 0, count: n)
-                for p in all { let f = 2 * Double.pi * p.0; for i in Int(p.1 * 44100)..<n { let s = Double(i) / 44100 - p.1; w[i] += sin(f * s) * exp(-s * p.2) * (1 - exp(-s / p.4)) * p.3 } }
+                for p in all { let f = 2 * Double.pi * p.0; for i in min(n, Int(p.1 * 44100))..<n { let s = Double(i) / 44100 - p.1; w[i] += sin(f * s) * exp(-s * p.2) * (1 - exp(-s / p.4)) * p.3 } }
                 // a small room: a few faint, softer echoes, made part of the sound
                 let dry = w; for (d, g) in [(0.019, 0.16), (0.031, 0.13), (0.047, 0.10), (0.068, 0.07), (0.093, 0.045)] { let k = Int(d * 44100); var low = 0.0; if k < n { for i in k..<n { low += (dry[i - k] - low) * 0.3; w[i] += low * g } } }
                 for i in 0..<n { b.floatChannelData![0][i] = Float(w[i] * min(1, Double(n - i) / 900)) }

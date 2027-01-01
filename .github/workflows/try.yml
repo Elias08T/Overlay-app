@@ -1,9 +1,10 @@
 name: try
 on: { push: { branches: [try] } }
 permissions: { contents: write }
+concurrency: { group: try, cancel-in-progress: true }
 jobs:
   try:
-    strategy: { fail-fast: false, matrix: { os: [macos-15, macos-14, macos-26, macos-15-intel] } }
+    strategy: { fail-fast: false, matrix: { os: [macos-15, macos-26, macos-15-intel] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
