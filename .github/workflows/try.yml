@@ -41,7 +41,7 @@ jobs:
           for s in $(cat scenes.txt); do
             SIMCTL_CHILD_OVERLAY_SCENE=$s t 90 xcrun simctl launch --terminate-running-process --stdout=/tmp/o/$s.txt --stderr=/tmp/o/$s.err $D app.overlay.desk
             if [ $s = hello ]; then for n in 1 2 3; do sleep 2.6; snap hello$n; done; fi
-            sleep 14; snap $s; pgrep -f Overlay.app/Overlay >/dev/null || echo "GONE $s" >> /tmp/o/gone.log
+            sleep 10; snap $s; pgrep -f Overlay.app/Overlay >/dev/null || echo "GONE $s" >> /tmp/o/gone.log
           done; date
           ls -t ~/Library/Logs/DiagnosticReports | head; for f in $(ls -t ~/Library/Logs/DiagnosticReports/Overlay* 2>/dev/null | head -2); do head -c 30000 "$f" >> /tmp/o/crash.log; done; exit 0
       - if: always()

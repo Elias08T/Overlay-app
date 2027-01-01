@@ -209,8 +209,8 @@ static float4 quadC(VOut in, constant Eye& e, constant Quad& q, texture2d<float>
         float mar = q.hover.x > 0.0 ? q.hover.x : 0.3, d = box(p, (size - mar) * 0.5, 0.05); float k = 1.0 - smoothstep(-0.02, 0.14, d);
         float a = k * k * 0.07 * q.extra.x * fade; float3 g = float3(0.0);
         if (q.bend.z > 0.01) {   // the screen lights the air around it, in the colors nearest that edge
-            float2 u = clamp(p / (size - mar) + 0.5, 0.06, 0.94); for (int i = 0; i < 9; i++) { float2 o = float2(float(i % 3) - 1.0, float(i / 3) - 1.0) * 0.16; g += ui.sample(s, clamp(u + o, 0.02, 0.98), level(4.0)).rgb; }
-            float l = 1.0 - smoothstep(-0.02, mar * 0.5, d); g *= l * l * l * q.bend.z * fade / 9.0;
+            float2 u = clamp(p / (size - mar) + 0.5, 0.06, 0.94); if (q.bend.y > 1.5) { u.y *= 0.5; } else if (q.bend.y > 0.5) { u.x *= 0.5; } for (int i = 0; i < 20; i++) { float a1 = float(i) * 2.39996, r1 = 0.3 * sqrt((float(i) + 0.5) / 20.0); g += ui.sample(s, clamp(u + float2(cos(a1), sin(a1)) * r1, 0.02, 0.98), level(4.0)).rgb; }
+            float l = 1.0 - smoothstep(-0.02, mar * 0.5, d); g *= l * l * l * q.bend.z * fade / 20.0;
         }
         return float4(g, a);
     }

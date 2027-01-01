@@ -29,10 +29,10 @@ extension Stage {
             let r = CGRect(x: 60 + CGFloat(i % 3) * (w + 22), y: 146 + CGFloat(i / 3) * (h + 22), width: w, height: h)
             p.button(r, "", on: i == 0, radius: 44) { [weak self] in self?.play(i) }
             p.symbol(q.1, r.midX, r.minY + 96, 78, i == 0 ? p.accent : p.ink)
-            p.text(q.0, r.midX, r.minY + 184, 38, .semibold, align: 1, max: w - 40); p.text(q.2, r.midX, r.minY + 232, 25, .regular, p.soft, align: 1, max: w - 36)
+            p.text(q.0, r.midX, r.minY + 182, 42, .semibold, align: 1, max: w - 40); p.text(q.2, r.midX, r.minY + 234, 29, .regular, p.soft, align: 1, max: w - 36)
         }
         p.text("Best in Starfall  \(game.best)", 60, p.h - 50, 28, .regular, p.soft)
-        p.text("Cloud games run on Xbox, Nvidia or Amazon's computers, so they need strong Wi-Fi.", p.w - 60, p.h - 50, 26, .regular, p.soft, align: 2, max: p.w - 480)
+        p.text("Cloud games stream over the internet and need strong Wi-Fi.", p.w - 60, p.h - 50, 29, .regular, p.soft, align: 2, max: p.w - 480)
     }
     func play(_ i: Int) {
         let q = Stage.hub[i]
@@ -56,7 +56,7 @@ extension Stage {
         p.text(clock(scrub ?? now), x + 52, p.h / 2, 27, .medium, align: 1); p.text(ok ? clock(all) : "", right - 52, p.h / 2, 27, .regular, p.soft, align: 1)
         let a = x + 120, w = right - 120 - a; p.slider(a, p.h / 2, w, v)
         p.hits.append(Hit(rect: CGRect(x: a - 14, y: 8, width: w + 28, height: p.h - 16), repeats: false, action: {}, slide: { [weak self] d in guard let self, ok else { return }; self.scrub = min(all - 0.1, max(0, (self.scrub ?? now) + Double(d.x) * all * 1.05)); self.player.seek(to: CMTime(seconds: self.scrub!, preferredTimescale: 600), toleranceBefore: CMTime(seconds: 0.4, preferredTimescale: 600), toleranceAfter: CMTime(seconds: 0.4, preferredTimescale: 600)); self.scrubAt = CACurrentMediaTime() }))
-        p.button(CGRect(x: right + 10, y: 14, width: 190, height: b), ["Flat", "3D side", "3D stack"][film3D], on: film3D > 0, size: 28) { [weak self] in guard let self else { return }; self.film3D = (self.film3D + 1) % 3; UserDefaults.standard.set(self.film3D, forKey: "film3D"); self.redraw("filmbar") }
+        p.button(CGRect(x: right + 10, y: 14, width: 190, height: b), eyes2 != nil ? "Spatial" : ["Flat", "3D side", "3D stack"][film3D], on: film3D > 0 || eyes2 != nil, size: 28) { [weak self] in guard let self, self.eyes2 == nil else { return }; self.film3D = (self.film3D + 1) % 3; UserDefaults.standard.set(self.film3D, forKey: "film3D"); self.redraw("filmbar") }
         p.button(CGRect(x: p.w - 18 - b, y: 14, width: b, height: b), "", on: cinemaOn, size: 34, symbol: "popcorn") { [weak self] in self?.cinema() }
     }
     private func skip(_ s: Double) { let t = max(0, player.currentTime().seconds + s); player.seek(to: CMTime(seconds: t, preferredTimescale: 600)) }

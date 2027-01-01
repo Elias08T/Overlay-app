@@ -8,7 +8,7 @@ struct WarpU { var mid = V4(0, 0, 0, 0), lens = V4(0, 0, 0, 0), area = V4(0, 0, 
 struct MemU { var unhead = matrix_identity_float4x4, cam = V4(0, 0, 0, 0), mem = V4(0, 0, 0, 2.5), more = V4(1, 0, 1, 0) }
 struct MeshU { var mvp = matrix_identity_float4x4, turn = matrix_identity_float4x4, color = V4(1, 1, 1, 1), cut = V4(9, 0.0002, 1, 0) }
 struct Standing { var solid: Solid, model: M4, turn: M4, color: V4, cut: V4 }
-struct Quad { var u: QuadU; var model: M4; var tex: MTLTexture? }
+struct Quad { var u: QuadU; var model: M4; var tex: MTLTexture?, right: MTLTexture? = nil }
 
 final class Renderer {
     let device: MTLDevice, queue: MTLCommandQueue
@@ -220,7 +220,7 @@ final class Renderer {
                 let slices = v.bend.x > 0.0001 ? 36 : 1; v.bend.w = Float(slices)
                 e.setVertexBytes(&v, length: MemoryLayout<QuadU>.stride, index: 1)
                 e.setFragmentBytes(&v, length: MemoryLayout<QuadU>.stride, index: 1)
-                e.setFragmentTexture(q.tex ?? blank, index: 3)
+                e.setFragmentTexture((k > 0 ? q.right ?? q.tex : q.tex) ?? blank, index: 3)
                 e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 2 * (slices + 1))
             }
             if let t = standing {
