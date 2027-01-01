@@ -117,15 +117,17 @@ fragment float4 backF(VOut in [[stage_in]], constant Eye& e [[buffer(0)]], textu
     float3 mn = min(c, min(min(c1, c2), min(c3, c4))), mx = max(c, max(max(c1, c2), max(c3, c4)));
     float3 kk = -sqrt(saturate(min(mn, 1.0 - mx) / max(mx, 0.001))) * clamp(e.grade.w, 0.0, 1.1) * 0.2;
     c = saturate((c + (c1 + c2 + c3 + c4) * kk) / (1.0 + 4.0 * kk));
-    float2 f = smoothstep(float2(0), float2(0.06), u) * smoothstep(float2(0), float2(0.06), 1.0 - u);
-    float2 o = max(abs(u - 0.5) - 0.5, 0.0);
-    float3 far = blur.sample(s, clamp(u, 0.04, 0.96)).rgb * 0.42 * exp(-3.0 * length(o));
+    float2 f = smoothstep(float2(0), float2(0.09), u) * smoothstep(float2(0), float2(0.09), 1.0 - u);
+    // past the edge of the camera the light of the room carries on, softly, and never has to be painted in
+    float2 o = max(abs(u - 0.5) - 0.44, 0.0), fold = 0.5 + clamp(u - 0.5, -0.44, 0.44);
+    float3 far = float3(0.0); for (int i = 0; i < 6; i++) { float t = float(i) * 1.047; far += blur.sample(s, clamp(fold + float2(cos(t), sin(t)) * (0.05 + length(o) * 0.7), 0.03, 0.97)).rgb; }
+    far *= exp(-2.6 * length(o)) * 0.72 / 6.0;
     if (e.depth.w > 0.5) { float4 old = remembered(in.pos.xy, e, mem); far = mix(far, old.rgb * 0.92, old.a); }
     float3 r = tone(mix(far, c, f.x * f.y), e);
     if (e.night.x > 0.005) { r = r * (1.0 + e.night.x * 0.8) * (1.0 - 0.35 * e.night.x) + nightLight(u, e, real) * e.night.x * f.x * f.y; }
     if (e.misc.y > 0.005) { r = mix(r, tone(around(in.pos.xy, e, photo, 0), e), e.misc.y); }
     float2 n = abs((in.pos.xy - e.vp.xy) / e.vp.zw * 2.0 - 1.0);
-    r *= 1.0 - e.misc.z * smoothstep(0.7, 1.15, length(n));
+    r *= 1.0 - e.misc.z * smoothstep(0.85, 1.35, length(n));
     return float4(r * e.misc.w, 1);
 }
 

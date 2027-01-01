@@ -16,7 +16,7 @@ extension Stage {
         let bar = Panel("webbar", "Address", 0.9, 0.075, px: 1400); bar.home = V2(0, 0.34); bar.dist = 1.25; bar.corner = 0.037; bar.fixedShape = true
         add(bar) { [weak self] p in self?.drawWebBar(p) }
 
-        let cl = Panel("claude", "Claude", 1.02, 0.605, px: 1400); cl.home = V2(0.02, 0.05); cl.dist = 1.3; cl.corner = 0.018; cl.fixedShape = true
+        let cl = Panel("claude", "Claude", 1.02, 0.605, px: 1400); cl.home = V2(0, 0.05); cl.dist = 1.3; cl.corner = 0.018; cl.fixedShape = true
         add(cl) { p in p.text("Opening Claude", p.w / 2, p.h / 2, 48, .light, align: 1) }
         cl.onOpen = { [weak self] in guard let self else { return }; if self.claude.web.url == nil { self.claude.go("https://claude.ai/new") }; self.typingTo = "claude"; self.show("claudebar", true) }
         cl.onClose = { [weak self] in self?.show("claudebar", false); if self?.typingTo == "claude" { self?.typingTo = "notes" } }
@@ -70,7 +70,7 @@ extension Stage {
         board.onOpen = { [weak self] in self?.show("boardbar", true) }; board.onClose = { [weak self] in self?.show("boardbar", false) }
         let bbar = Panel("boardbar", "Ink", 0.94, 0.075, px: 1410); bbar.home = V2(0, -0.37); bbar.dist = 0.9; bbar.corner = 0.037; bbar.fixedShape = true; add(bbar) { [weak self] p in self?.drawBoardBar(p) }
         let portal = Panel("portal", "Portal", 0.9, 0.6); portal.home = V2(0, 0.06); portal.dist = 1.5; portal.corner = 0.03; add(portal); portal.onTap = { [weak self] _ in self?.nextPlanet() }
-        let today = Panel("today", "Today", 0.42, 0.42, px: 900); today.home = V2(-0.42, 0.08); today.onOpen = { [weak self] in self?.day.read() }; add(today) { [weak self] p in self?.drawToday(p) }
+        let today = Panel("today", "Today", 0.42, 0.42, px: 900); today.home = V2(-0.3, 0.06); today.onOpen = { [weak self] in self?.day.read() }; add(today) { [weak self] p in self?.drawToday(p) }
         let bn = Panel("banner", "Banner", 0.5, 0.082, px: 1250); bn.home = V2(0, 0.3); bn.dist = 0.95; bn.corner = 0.041; bn.fixedShape = true
         add(bn) { [weak self] p in
             guard let q = self?.say else { return }
@@ -98,11 +98,11 @@ extension Stage {
         film.onOpen = { [weak self] in self?.player.play() }; film.onClose = { [weak self] in self?.player.pause() }
         film.onTap = { [weak self] _ in guard let q = self?.player else { return }; q.rate > 0 ? q.pause() : q.play() }
 
-        let notes = Panel("notes", "Notes", 0.5, 0.38, px: 1000); notes.home = V2(0.36, 0.06); notes.onOpen = { [weak self] in self?.typingTo = "notes" }
+        let notes = Panel("notes", "Notes", 0.5, 0.38, px: 1000); notes.home = V2(0, 0.06); notes.onOpen = { [weak self] in self?.typingTo = "notes" }
         add(notes) { [weak self] p in self?.drawNotes(p) }; notes.onTap = { [weak self] _ in self?.typingTo = "notes"; self?.redraw("keys") }
-        let photo = Panel("photo", "Photos", 0.56, 0.44, px: 1100); photo.home = V2(0.05, 0.08); add(photo) { [weak self] p in self?.drawPhotos(p) }
-        let clock = Panel("clock", "Clock", 0.36, 0.27, px: 800); clock.home = V2(0.45, 0.08); add(clock) { [weak self] p in self?.drawClock(p) }
-        let planet = Panel("planet", "Planet", 0.34, 0.34); planet.isPlanet = true; planet.fixedShape = true; planet.home = V2(-0.3, 0); planet.dist = 1.0; add(planet); planet.onTap = { [weak self] _ in self?.nextPlanet() }
+        let photo = Panel("photo", "Photos", 0.56, 0.44, px: 1100); photo.home = V2(0, 0.06); add(photo) { [weak self] p in self?.drawPhotos(p) }
+        let clock = Panel("clock", "Clock", 0.36, 0.27, px: 800); clock.home = V2(0.26, 0.08); add(clock) { [weak self] p in self?.drawClock(p) }
+        let planet = Panel("planet", "Planet", 0.34, 0.34); planet.isPlanet = true; planet.fixedShape = true; planet.home = V2(-0.22, 0.03); planet.dist = 1.0; add(planet); planet.onTap = { [weak self] _ in self?.nextPlanet() }
         let keys = Panel("keys", "Keyboard", 0.76, 0.3, px: 1500); keys.home = V2(0, -0.26); keys.dist = 0.95; keys.corner = 0.03; keys.fastPress = true
         // opens right under what you're typing into
         keys.onOpen = { [weak self] in
@@ -111,7 +111,7 @@ extension Stage {
             k.pos = self.head.position + direction(a.yaw, clamp(a.pitch - low - 0.24, -0.75, 0.2)) * k.dist; k.shownPos = k.pos; k.facing = self.head.position
         }
         add(keys) { [weak self] p in self?.drawKeys(p) }
-        let fit = Panel("fit", "Settings", 0.6, 0.61, px: 1200); fit.home = V2(0.04, 0.03); fit.fixedShape = true; add(fit) { [weak self] p in self?.drawSettings(p) }
+        let fit = Panel("fit", "Settings", 0.6, 0.61, px: 1200); fit.home = V2(0, 0.05); fit.fixedShape = true; add(fit) { [weak self] p in self?.drawSettings(p) }
         let guide = Panel("guide", "Your hands", 0.54, 0.44, px: 1080); guide.home = V2(0, 0.08); guide.fixedShape = true; add(guide) { [weak self] p in self?.drawGuide(p) }
         let dock = Panel("dock", "Dock", 1.0, 0.1, px: 1800); dock.isDock = true; dock.corner = 0.05; dock.fixedShape = true; add(dock) { [weak self] p in self?.drawDock(p) }
         dock.repaint(set)

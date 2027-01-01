@@ -47,7 +47,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
     var arc: Canvas!, wallArt: Canvas!, orb: Canvas!
     // lens switching
     var dim: Float = 0, lensBlack = 0.0
-    private let sheet = UIStackView(), info = UILabel()
+    let sheet = UIStackView(), info = UILabel()
     private var clockTick = 0
 
     override var prefersHomeIndicatorAutoHidden: Bool { true }
@@ -461,8 +461,9 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
         }.resume()
     }
     private func surround(_ cg: CGImage) {
-        let l = MTKTextureLoader(device: gfx.device)
-        l.newTexture(cgImage: cg, options: [.SRGB: false, .generateMipmaps: true, .allocateMipmaps: true]) { [weak self] t, _ in
+        let g = gfx!
+        DispatchQueue.global(qos: .userInitiated).async {
+            let t = g.texture(of: cg)
             DispatchQueue.main.async { [weak self] in
                 guard let self, let t else { return }
                 let a = Float(cg.width) / Float(cg.height), full = a > 1.9 && a < 2.1
@@ -522,7 +523,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
         if now - day.asked > 60 { day.asked = now; if let e = day.soon() { banner("calendar", e.0, e.1) } }
         let b = UIDevice.current.batteryLevel; if b > 0, b <= 0.2, !warned { warned = true; banner("battery.25", "Battery \(Int(b * 100))%", "Good time for a break.") } else if b > 0.3 { warned = false }
         if let t = bannerEnds, now > t { bannerEnds = nil; by["banner"]?.open = false }
-        redraw("clock"); if setupStep == 2 { redraw("setup") }; if by["fit"]!.open, page == 2 { redraw("fit") }
+        redraw("clock"); if by["center"]!.open, Int(Date().timeIntervalSince1970) % 60 < 2 { redraw("center") }; if setupStep == 2 { redraw("setup") }; if by["fit"]!.open, page == 2 { redraw("fit") }
     }
     private func pullVideo() {
         guard by["film"]!.open, let o = playerOut else { return }
@@ -771,7 +772,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
         let off = wrap(f.yaw - dock.home.x), walked = V2(head.position.x - dockAt.x, head.position.z - dockAt.z)
         if abs(off) > 0.75 || simd_length(walked) > 0.3 || abs(head.position.y - dockAt.y) > 0.22 { dockMoves = true }
         if dockMoves { let k = min(1, dt * 4); dock.home.x = wrap(dock.home.x + off * k); dockAt += (head.position - dockAt) * k; if abs(off) < 0.03, simd_length(head.position - dockAt) < 0.02 { dockMoves = false } }
-        dock.pos = dockAt + direction(dock.home.x, -0.6 + set.dockHeight * 0.028 + (split ? 0 : 0.12)) * 1; dock.facing = dockAt; if simd_length(dock.shownPos - dock.pos) > 0.6 { dock.shownPos = dock.pos }
+        dock.pos = dockAt + direction(dock.home.x, -0.6 + set.dockHeight * 0.028 + (split ? 0 : 0.12)) * 1.22; dock.facing = dockAt; if simd_length(dock.shownPos - dock.pos) > 0.6 { dock.shownPos = dock.pos }
         if f.pitch < -0.2 || dock.hot { dockLow = now }
         dockOn = helloAt == nil && by["setup"]?.open != true && !handsOff && (set.dock == 0 || (set.dock == 1 && now - dockLow < 0.8))
         let now3 = panels.contains { $0.wall != nil } ? camera.walls() : []
@@ -799,6 +800,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
     }
     private func collect(_ now: Double) -> [Quad] {
         var out: [Quad] = []
+        if !split, !sheet.isHidden { gfx.standing = nil; return out }   // the start screen stays clean
         let glass = Palette.at(set.glassColor).simd, dark = 0.06 + set.glassDark * 0.09, rim = set.rim / 5
         func base(_ p: Panel) -> QuadU {
             var u = QuadU(); u.look = V4(p.fade, p.hot && !p.isMedia ? 1 : 0, 0, set.glassBlur / 10); u.tint = V4(glass.x, glass.y, glass.z, dark); if p.id == "center" { u.tint = V4(0.8, 0.84, 0.92, 0.5); u.look.w = 0.8 }; u.extra = V4(rim, 0, 0, Float(now.truncatingRemainder(dividingBy: 1000))); u.hoverFix = V4(set.bend / 10, p.isDock || p.parent != nil || ["banner", "center", "caption", "setup", "keys"].contains(p.id) ? 0 : 1, 0, 0); return u

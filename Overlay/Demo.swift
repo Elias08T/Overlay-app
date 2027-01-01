@@ -12,10 +12,10 @@ extension Stage {
         _ = Timer.scheduledTimer(withTimeInterval: 1 / 60, repeats: true) { [weak self] _ in MainActor.assumeIsolated {
             guard let self else { return }
             let now = CACurrentMediaTime(), t = now - t0
-            let h = M4(simd_quatf(angle: Float(sin(t * 0.7)) * 0.006, axis: V3(0, 1, 0)))
+            let h = M4(simd_quatf(angle: Float(sin(t * 0.7)) * 0.003, axis: V3(0, 1, 0)))
             self.camera.feed(Shot(pixels: px, lens: V4(0.72, 0.96, 0.5, 0.5), aspect: 4 / 3, head: h, time: now, wide: false, depth: nil), [wall])
             func at(_ n: Int, _ s: Double, _ go: () -> Void) { if step == n, t > s { step += 1; go() } }
-            at(0, 1.2) { self.split = scene != "flat"; self.demoClear(); self.demoScene(scene); if let f = self.demoHand(scene) { hand = f } }
+            at(0, 1.2) { self.split = scene != "flat"; self.sheet.isHidden = self.split; self.demoClear(); self.demoScene(scene); if let f = self.demoHand(scene) { hand = f } }
             at(1, 4) { self.redrawAll() }
             if let q = hand { let d = simd_normalize(q.0 + V3(sinf(Float(t) * 9), cosf(Float(t) * 7), 0) * 0.0006); self.gotHandsDemo(d, q.1, q.2, now) }
         } }
@@ -32,6 +32,8 @@ extension Stage {
         case "setup6": setupStep = 6; by["setup"]!.open = true; place(by["setup"]!); by["setup"]!.repaint(set)
         case "keys": show("notes", true); show("keys", true)
         case "hello": greeted = false; greet()
+        case "portal": show("portal", true)
+        case "board": strokes = [Stroke(color: 0, width: 12, points: (0...40).map { V2(0.2 + Float($0) * 0.012, 0.45 + 0.1 * sinf(Float($0) * 0.35)) })]; show("board", true)
         case "wall": show("clock", true); toWall(by["clock"]!); show("notes", true)
         default: for w in ["notes", "clock", "planet"] { show(w, true) }
         }

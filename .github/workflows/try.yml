@@ -36,7 +36,7 @@ jobs:
           R=$(cat room.txt 2>/dev/null || echo 00)
           for s in $(cat scenes.txt); do
             SIMCTL_CHILD_OVERLAY_ROOM=/tmp/room/$R.jpg SIMCTL_CHILD_OVERLAY_SCENE=$s xcrun simctl launch --terminate-running-process --console-pty $D app.overlay.desk > /tmp/o/$s.txt 2>&1 &
-            sleep 12; xcrun simctl io $D screenshot /tmp/o/$s.png >/dev/null 2>&1; xcrun simctl terminate $D app.overlay.desk; sleep 1
+            sleep 8; [ $s = hello ] && for n in 1 2 3; do xcrun simctl io $D screenshot /tmp/o/hello$n.png >/dev/null 2>&1; sleep 2; done; sleep 4; xcrun simctl io $D screenshot /tmp/o/$s.png >/dev/null 2>&1; xcrun simctl spawn $D launchctl list 2>/dev/null | grep -c overlay >> /tmp/o/$s.txt; xcrun simctl terminate $D app.overlay.desk; sleep 1
           done
           ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i overlay | head; for f in $(ls -t ~/Library/Logs/DiagnosticReports/Overlay* 2>/dev/null | head -1); do head -c 20000 "$f" > /tmp/o/crash.txt; done
       - if: always()

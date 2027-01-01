@@ -23,7 +23,7 @@ struct Settings: Codable {
     // room
     var bright: Float = 10, warm: Float = 5, color: Float = 10, sharp: Float = 5
     // comfort
-    var eyeGap: Float = 3, roomSize: Float = 12.5, dockHeight: Float = 5, edgeFade: Float = 5
+    var eyeGap: Float = 3, roomSize: Float = 12.5, dockHeight: Float = 5, edgeFade: Float = 3
     // hands
     var aim = 0, dotSpeed: Float = 5, easyPinch: Float = 5, outline = false, flips = 2, holdStill = false
     var shortcuts = false, flipBack = false, airZoom = false
@@ -42,7 +42,7 @@ struct Settings: Codable {
         for (k, v) in old where all[k] != nil { all[k] = v }
         guard let m = try? JSONSerialization.data(withJSONObject: all), var s = try? JSONDecoder().decode(Settings.self, from: m) else { return plain }
         if old["made"] == nil {   // from the first version: your look stays, the parts that didn't work are set fresh
-            s.aim = plain.aim; s.easyPinch = plain.easyPinch; s.fill = false; s.solid = false; s.roomSize = max(s.roomSize, plain.roomSize); s.glassBlur = max(s.glassBlur, plain.glassBlur); s.holdStill = false; s.lens = 0; s.made = 2
+            s.aim = plain.aim; s.easyPinch = plain.easyPinch; s.fill = false; s.solid = false; s.roomSize = max(s.roomSize, plain.roomSize); s.edgeFade = min(s.edgeFade, plain.edgeFade); s.glassBlur = max(s.glassBlur, plain.glassBlur); s.holdStill = false; s.lens = 0; s.made = 2
         }
         if s.lens > 1 { s.lens = 0 }
         return s

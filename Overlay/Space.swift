@@ -6,10 +6,10 @@ import simd
 extension Stage {
     private static let maps = ["8k_saturn.jpg", "8k_earth_daymap.jpg", "8k_moon.jpg", "8k_mars.jpg", "8k_jupiter.jpg", "2k_neptune.jpg"]
     private func fetch(_ name: String, _ size: Int, _ done: @escaping (MTLTexture?) -> Void) {
-        let keep = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent(name), d = gfx.device
+        let keep = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent(name), g = gfx!
         let land: @Sendable (Bool) -> Void = { ok in
             guard ok, let c = Stage.picture(keep, size) else { try? FileManager.default.removeItem(at: keep); DispatchQueue.main.async { done(nil) }; return }
-            MTKTextureLoader(device: d).newTexture(cgImage: c, options: [.SRGB: false, .generateMipmaps: true, .allocateMipmaps: true]) { t, _ in DispatchQueue.main.async { done(t) } }
+            let t = g.texture(of: c, straight: name.contains("alpha")); DispatchQueue.main.async { done(t) }
         }
         if FileManager.default.fileExists(atPath: keep.path) { DispatchQueue.global(qos: .utility).async { land(true) }; return }
         guard let u = URL(string: "https://www.solarsystemscope.com/textures/download/" + name) else { return }
