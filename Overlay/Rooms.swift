@@ -165,11 +165,12 @@ extension Stage {
         func add(_ s: String, on: Bool = false, _ a: @escaping () -> Void) { p.button(CGRect(x: x, y: 12, width: b, height: b), "", on: on, size: 34, symbol: s, a); x += b + 12 }
         add("chevron.left") { [weak self] in self?.browser.back() }
         add("house", on: !go) { [weak self] in guard let self else { return }; self.browser.home = true; self.typingTo = "webbar"; self.browser.onChange?() }
-        let w = p.w - x - 16 - 4 * (b + 12)
+        let w = p.w - x - 16 - 5 * (b + 12), site = thisSite
         p.button(CGRect(x: x, y: 12, width: w, height: b), typing && !typed.isEmpty ? typed : go ? browser.address : "Search or type an address", on: typing, size: 34) { [weak self] in self?.typingTo = "webbar"; self?.typed = ""; self?.show("keys", true); self?.redraw("keys") }
         x += w + 12
         add("arrow.clockwise") { [weak self] in self?.browser.web.reload() }
         add("person.crop.circle") { [weak self] in guard let self, !self.browser.home else { return }; self.askToSignIn(self.browser) }
+        add("pin", on: site.map { myApps.contains($0) } ?? false) { [weak self] in if let a = self?.thisSite { self?.toggleApp(a) } }
         add("popcorn", on: cinemaOn) { [weak self] in self?.cinema() }
         add("keyboard", on: by["keys"]?.open == true) { [weak self] in self?.show("keys") }
     }

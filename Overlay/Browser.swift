@@ -74,7 +74,7 @@ import Metal
     func open(_ s: String) {
         guard let u = URL(string: s) else { return }
         home = false
-        if let i = tabs.firstIndex(where: { Browser.plainHost($0.url) == Browser.plainHost(u) }) { turn(to: i); onChange?(); return }
+        if let i = tabs.firstIndex(where: { Browser.plainHost($0.url) == Browser.plainHost(u) && (u.path.count < 2 || $0.url?.path.hasPrefix(u.path) == true) }) { turn(to: i); onChange?(); return }
         if web.url != nil { add(plain) }
         web.load(URLRequest(url: u)); onChange?()
     }

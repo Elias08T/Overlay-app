@@ -39,6 +39,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
     var centerNames: [(CGRect, String)] = [], centerName = ""
     // the home screen and the bar beside your window
     var frontId = "", railAt: Double?, railLeft = -10.0, emptyAt: Double?, homeComes = true
+    var homePage = 0, storePage = 0, trimApps = false, myApps = WebApp.saved()
     // signing in with the phone out
     var signing: Browser?, signView: SignIn?, signAsked: [String: Double] = [:], signTimer: Timer?, backAt: Double?
     // writing in the air

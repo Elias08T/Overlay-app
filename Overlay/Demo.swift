@@ -21,6 +21,14 @@ extension Stage {
             if let q = hand { let d = simd_normalize(q.0 + V3(sinf(Float(t) * 9), cosf(Float(t) * 7), 0) * 0.0006); self.gotHandsDemo(d, q.1, q.2, now) }
         } }
     }
+    /// a live video call from this page to itself, to see that streamed pictures reach the window
+    private static let loop = """
+    <body style="margin:0;background:#123;color:#fff;font:28px sans-serif"><div id=t>starting</div><video id=a autoplay muted playsinline style="width:48%"></video> <video id=b autoplay muted playsinline style="width:48%"></video><script>
+    const c=document.createElement('canvas');c.width=1280;c.height=720;const g=c.getContext('2d');let n=0;setInterval(()=>{n++;g.fillStyle='hsl('+n%360+',80%,50%)';g.fillRect(0,0,1280,720);g.fillStyle='#fff';g.font='200px sans-serif';g.fillText(n,300,430)},33);
+    const s=c.captureStream(30);a.srcObject=s;const p=new RTCPeerConnection(),q=new RTCPeerConnection();let st='';p.onicecandidate=e=>q.addIceCandidate(e.candidate);q.onicecandidate=e=>p.addIceCandidate(e.candidate);q.ontrack=e=>{b.srcObject=e.streams[0]};q.onconnectionstatechange=()=>st=q.connectionState;s.getTracks().forEach(t=>p.addTrack(t,s));
+    (async()=>{await p.setLocalDescription(await p.createOffer());await q.setRemoteDescription(p.localDescription);await q.setLocalDescription(await q.createAnswer());await p.setRemoteDescription(q.localDescription)})().catch(e=>st=''+e);
+    setInterval(()=>t.textContent='left: direct '+a.videoWidth+'  right: streamed '+b.videoWidth+' '+st+' standalone '+navigator.standalone,500)</script></body>
+    """
     private func demoClear() { quiet = true; helloAt = nil; for p in panels where p.open && !p.isDock { show(p.id, false) }; quiet = false }
     private func demoScene(_ s: String) {
         note = "Ideas for the desk\nWrite the opening paragraph"
@@ -29,8 +37,11 @@ extension Stage {
         case "controls2": gfxFilm(); show("film", true); player.pause(); toggleCenter()
         case "web": browser.open("https://en.wikipedia.org/wiki/Saturn"); show("web", true)
         case "home": show("home", true)
+        case "store": homePage = 2; show("home", true)
+        case "mine": homePage = 1; myApps = Array(WebApp.all.prefix(7)); show("home", true)
         case "gfn": browser.open("https://play.geforcenow.com"); show("web", true)
         case "xbox": browser.open("https://www.xbox.com/play/games/fortnite/BT5P2X999VH2"); show("web", true)
+        case "stream": browser.home = false; show("web", true); browser.web.loadHTMLString(Stage.loop, baseURL: URL(string: "https://example.com"))
         case "webstart": show("web", true)
         case "lake": set.place = 1; gfxFilm(); show("film", true); cinema()
         case "stars": set.place = 2; gfxFilm(); show("film", true); cinema()

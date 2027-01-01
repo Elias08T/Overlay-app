@@ -12,7 +12,9 @@ extension Stage {
 
     func buildHome() {
         let home = Panel("home", "Home", 0.84, 0.52, px: 1500); home.home = V2(0, 0.06); home.dist = 1.2; home.fixedShape = true; add(home) { [weak self] p in self?.drawHome(p) }
-        home.onOpen = { [weak self] in if EKEventStore.authorizationStatus(for: .event) == .fullAccess { self?.day.read() } }
+        home.onOpen = { [weak self] in if EKEventStore.authorizationStatus(for: .event) == .fullAccess { self?.day.read() }; self?.show("hometabs", true) }
+        let tabs = Panel("hometabs", "Tabs", 0.4, 0.056, px: 760); tabs.fixedShape = true; tabs.corner = 0.028; add(tabs) { [weak self] p in self?.drawTabs(p) }; tabs.parent = home; tabs.lift = 0.02
+        home.onClose = { [weak self] in self?.show("hometabs", false); self?.trimApps = false }
         let rail = Panel("rail", "Apps", 0.062, 0.4, px: 198); rail.fixedShape = true; rail.corner = 0.031; add(rail) { [weak self] p in self?.drawRail(p) }; rail.parent = home; rail.side = true
     }
     /// what you touched last, as long as it's still open
@@ -74,9 +76,10 @@ extension Stage {
         }
         p.symbol("magnifyingglass", 742, 84, 34, p.soft); p.text("Search or type an address", 782, 84, 31, .regular, p.soft)
         let b = UIDevice.current.batteryLevel; if b >= 0 { p.text("\\(Int((b * 100).rounded()))%", p.w - M - 10, 84, 36, .medium, b <= 0.2 ? UIColor(red: 1, green: 0.45, blue: 0.4, alpha: 1) : p.ink, align: 2) }
+        if homePage == 2 { drawStore(p); return }
         // apps
-        let a = CGRect(x: M, y: 152, width: 916, height: 560), cw = a.width / 5, ch: CGFloat = 181; p.card(a, 54)
-        for (i, q) in Stage.apps.enumerated() {
+        let a = CGRect(x: M, y: 152, width: 916, height: 560), cw = a.width / 5, ch: CGFloat = 181; p.card(a, 54); if homePage == 1 { drawMine(p, a) }
+        for (i, q) in (homePage == 0 ? Stage.apps : []).enumerated() {
             let x = a.minX + (CGFloat(i % 5) + 0.5) * cw, y = a.minY + 20 + CGFloat(i / 5) * ch, d: CGFloat = 112, r = CGRect(x: x - d / 2, y: y, width: d, height: d)
             p.orb(r, RGB(hex: q.1), RGB(hex: q.2)); p.symbol(Stage.look(q.0).1, x, r.midY, 50, .white, weight: .regular); p.text(Stage.look(q.0).0, x, r.maxY + 26, 28, .regular, align: 1, max: cw - 12)
             p.hits.append(Hit(rect: CGRect(x: x - cw / 2 + 12, y: y - 8, width: cw - 24, height: ch - 12), repeats: false) { [weak self] in self?.openApp(q.0) })
@@ -93,7 +96,7 @@ extension Stage {
         let s = CGRect(x: M, y: 734, width: 760, height: 148); p.card(s, 48); p.text("Watch in", s.minX + 34, s.midY, 28, .medium, p.soft); let pw: CGFloat = 138
         for (i, t) in Stage.watch.enumerated() { p.button(CGRect(x: s.minX + 172 + CGFloat(i) * (pw + 6), y: s.minY + 32, width: pw, height: 84), t, on: set.place == i, size: 27, radius: 42) { [weak self] in self?.set.place = i } }
         let q = CGRect(x: s.maxX + 22, y: 734, width: p.w - M - s.maxX - 22, height: 148); p.card(q, 48)
-        let all: [(String, String)] = [("keyboard", "keys"), ("scope", "center"), ("rectangle.3.group", "all"), ("mic", "talk"), ("switch.2", "controls"), ("gearshape", "fit")], qs = (q.width - 24) / CGFloat(all.count)
-        for (i, k) in all.enumerated() { let d: CGFloat = 88; p.button(CGRect(x: q.minX + 12 + (CGFloat(i) + 0.5) * qs - d / 2, y: q.midY - d / 2, width: d, height: d), "", on: k.1 == "talk" && voice.on, size: 38, symbol: k.0, radius: d / 2) { [weak self] in k.1 == "fit" ? self?.openApp("fit") : self?.act(k.1) } }
+        let all: [(String, String)] = [("keyboard", "keys"), ("scope", "center"), ("rectangle.3.group", "all"), ("mic", "talk"), ("switch.2", "controls"), ("gearshape", "fit")] + (homePage == 1 && !myApps.isEmpty ? [(trimApps ? "checkmark" : "minus.circle", "trim")] : []), qs = (q.width - 24) / CGFloat(all.count)
+        for (i, k) in all.enumerated() { let d: CGFloat = min(88, qs - 8); p.button(CGRect(x: q.minX + 12 + (CGFloat(i) + 0.5) * qs - d / 2, y: q.midY - d / 2, width: d, height: d), "", on: k.1 == "talk" && voice.on || k.1 == "trim" && trimApps, size: 38, symbol: k.0, radius: d / 2) { [weak self] in if k.1 == "trim" { self?.trimApps.toggle() } else { k.1 == "fit" ? self?.openApp("fit") : self?.act(k.1) } } }
     }
 }
