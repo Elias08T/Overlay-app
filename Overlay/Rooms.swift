@@ -65,7 +65,7 @@ extension Stage {
             p.text("Photos: P. Horálek/ESO, T. Matsopoulos/ESO (CC BY 4.0), NASA/JPL-Caltech/MSSS/ASU. Planets: Solar System Scope (CC BY 4.0)", 56, p.h - 68, 23, .regular, p.soft, max: p.w - 112)
         }
         let setup = Panel("setup", "Setup", 0.6, 0.43, px: 1200); setup.home = V2(0, 0.05); setup.dist = 1.15; setup.fixedShape = true; add(setup) { [weak self] p in self?.drawSetup(p) }
-        let ctr = Panel("center", "Controls", 0.3, 0.404, px: 840); ctr.fixedShape = true; ctr.corner = 0.048; add(ctr) { [weak self] p in self?.drawCenter(p) }
+        let ctr = Panel("center", "Controls", 0.3, 0.4728, px: 840); ctr.fixedShape = true; ctr.corner = 0.048; add(ctr) { [weak self] p in self?.drawCenter(p) }
         let cap = Panel("caption", "Captions", 0.62, 0.11, px: 1240); cap.home = V2(0, -0.3); cap.dist = 1.2; cap.corner = 0.03; cap.fixedShape = true; add(cap) { [weak self] p in self?.drawCaption(p) }
         let board = Panel("board", "Write", 0.95, 0.56, px: 1330); board.home = V2(0, 0.06); board.dist = 0.95; board.corner = 0.02; board.fixedShape = true; add(board) { [weak self] p in self?.drawBoard(p) }
         board.onOpen = { [weak self] in self?.show("boardbar", true) }; board.onClose = { [weak self] in self?.show("boardbar", false) }
@@ -120,7 +120,7 @@ extension Stage {
         let fit = Panel("fit", "Settings", 0.6, 0.61, px: 1200); fit.home = V2(0, 0.05); fit.fixedShape = true; fit.onOpen = { [weak self] in self?.page = -1; self?.deep = false }; add(fit) { [weak self] p in self?.drawSettings(p) }
         let guide = Panel("guide", "Your hands", 0.54, 0.44, px: 1080); guide.home = V2(0, 0.08); guide.fixedShape = true; add(guide) { [weak self] p in self?.drawGuide(p) }
         let dock = Panel("dock", "Dock", 1.0, 0.1, px: 1800); dock.isDock = true; dock.corner = 0.05; dock.fixedShape = true; add(dock) { [weak self] p in self?.drawDock(p) }
-        dock.repaint(set); buildHome(); buildWeather(); buildMusic(); buildWatch(); buildWidgets(); buildDesk(); dressSky()
+        dock.repaint(set); buildHome(); buildWeather(); buildMusic(); buildWatch(); buildWidgets(); buildLights(); buildDesk(); dressSky()
         for (c, p) in [("webbar", "web"), ("claudebar", "claude"), ("modelbar", "model"), ("filmbar", "film"), ("boardbar", "board")] { by[c]!.parent = by[p] }
     }
 
@@ -279,7 +279,7 @@ extension Stage {
         if page < 0 { drawGears(p); return }
         p.button(CGRect(x: 44, y: 38, width: 84, height: 84), "", size: 34, symbol: "chevron.left") { [weak self] in self?.page = -1 }; p.text(Stage.gearPages[min(page, Stage.gearPages.count - 1)].0, 160, 82, 56, .semibold)
         if page < 6 { p.button(CGRect(x: p.w - 350, y: 42, width: 300, height: 76), deep ? "Basics" : "Fine tuning", on: deep, size: 32) { [weak self] in self?.deep.toggle() } }
-        var y: CGFloat = 178; let L: CGFloat = 60, X: CGFloat = 470, row: CGFloat = deep ? 88 : 112
+        var y: CGFloat = 178; let L: CGFloat = 60, X: CGFloat = 470, row: CGFloat = deep || page == 6 ? 84 : 112
         func name(_ t: String) { p.text(t, L, y + 38, 36) }
         func slide(_ t: String, _ k: WritableKeyPath<Settings, Float>, _ lo: Float, _ hi: Float, _ st: Float = 1) {
             name(t); p.slider(X, y + 38, 400, CGFloat((set[keyPath: k] - lo) / (hi - lo)))
@@ -318,7 +318,7 @@ extension Stage {
             }
             y += 112; choose("Font", \.font, ["System", "Round", "Serif", "Code"])
         case 1:
-            if !deep { slide("Text size", \.textSize, 7, 20); slide("Window size", \.windowSize, 6, 20); slide("Darker glass", \.glassDark, 0, 9); slide("Frosted", \.glassBlur, 0, 10); slide("Edge shine", \.rim, 0, 10); yes("Match the room's light", \.blend); yes("Cards beside my window", \.sides); return }
+            if !deep { slide("Text size", \.textSize, 7, 20); slide("Window size", \.windowSize, 6, 20); slide("Darker glass", \.glassDark, 0, 9); slide("Frosted", \.glassBlur, 0, 10); slide("Edge shine", \.rim, 0, 10); yes("Match the room's light", \.blend); yes("Side cards", \.sides); return }
             slide("Edge bend", \.bend, 0, 10); slide("Roundness", \.round, 0, 10); slide("Shadow", \.shadow, 0, 10)
             choose("Button shape", \.buttonShape, ["Round", "Soft", "Square"]); choose("Button fill", \.buttonFill, ["Thin line", "Soft", "Solid"]); yes("Stick to walls", \.walls); yes("Window shape", \.freeShape, ["Keep", "Any"])
         case 2:
@@ -330,9 +330,9 @@ extension Stage {
             for (i, k) in Look.all.enumerated() { p.button(CGRect(x: 60 + CGFloat(i) * lw, y: y, width: lw - 12, height: 82), k.name, on: k.on(set), size: 30) { [weak self] in guard let self else { return }; k.apply(&self.set); self.redrawAll() } }
             y += 110
             slide("Smooth the grain", \.grain, 0, 10); slide("Text clarity", \.crisp, 0, 10); slide("Contrast", \.contrast, 6, 14)
-            yes("Learn my camera's grain", \.learn); yes("Catch up when I turn", \.catchUp); yes("Blend frames to clean grain", \.steady); yes("HDR camera, try it", \.hdr); yes("120 pictures a second when cool", \.smooth) 
+            yes("Learn its grain", \.learn); yes("Catch up when I turn", \.catchUp); yes("Blend pictures", \.steady); yes("HDR camera, try it", \.hdr); yes("Extra smooth", \.smooth) 
         case 3:
-            if !deep { choose("Watch in", \.place, Stage.watch); yes("Night light in the dark", \.nightLight); yes("Stick to walls", \.walls); yes("Video straight from its player", \.direct); return }
+            if !deep { slide("Dim my room", \.dimRoom, 0, 10); name("Lights in my room"); p.button(CGRect(x: X, y: y, width: 656, height: 74), "Add a light", on: true, size: 30) { [weak self] in self?.addLight() }; y += row; choose("Watch in", \.place, Stage.watch); yes("Night light in the dark", \.nightLight); yes("Stick to walls", \.walls); yes("Live video", \.direct); return }
             slide("Edge fade", \.edgeFade, 0, 5)
             choose("Camera", \.lens, ["Walk around", "Seated, wider"]) { [weak self] i in self?.change(to: i == 0 ? .walk : .wide) }
             yes("Past the camera", \.fill, ["Soft edge", "Remembered room"]); yes("Real things in front", \.solid, ["Ignore", "Cover windows"])
@@ -347,7 +347,7 @@ extension Stage {
             choose("Aim with", \.aim, ["Fingertips", "Looking", "Trackpad"]); if set.aim == 2 { slide("Dot speed", \.dotSpeed, 1, 10) }
             yes("Lines over my hand", \.outline)
             p.text("Extra gestures. They're off so they can't get in the way.", L, y + 22, 28, .regular, p.soft); y += 54
-            yes("Flip wrist to recenter", \.flipBack); yes("Two hands draw a zoom", \.airZoom); yes("Palm finger shortcuts", \.shortcuts)
+            yes("Flip wrist to recenter", \.flipBack); yes("Draw a zoom box", \.airZoom); yes("Palm finger shortcuts", \.shortcuts)
             if set.shortcuts {
                 for (i, n) in ["Ring", "Pinky"].enumerated() {
                     let f = i + 2, x: CGFloat = i == 0 ? 60 : 610, all = Stage.actions.map { $0.0 }, at = all.firstIndex(of: set.fingers[f]) ?? 0

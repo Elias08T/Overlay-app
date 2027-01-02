@@ -16,6 +16,9 @@ struct Eye {            // one per eye
     float4 placeInfo;   // distance and width of the screen, 3D video, time
     float4 see;         // contrast, grain smoothing, clarity of windows
     float4 lens;        // what undoes the lenses: two bends, size of a dot, color fringe
+    float4 lampInfo;    // how many lights, depth there, how dim the real room is
+    float4 lamp[4];     // where each light is, and how strong
+    float4 glow[4];     // its color
     float4x4 head;      // head rotation in the room
     float4x4 turn;      // how far your head has turned since the camera picture was taken
 };
@@ -210,6 +213,14 @@ static float3 cleaned(float2 u, constant Eye& e, texture2d<float> room) {
     avg /= sum; float edge = smoothstep(noise * 1.2, noise * 4.0, hi - lo); float3 base = mix(c, avg, min(1.0, calm * 1.5));
     float3 more = clamp((c - ring) * e.grade.w * 1.5, -0.16, 0.16); return saturate(base + more * edge);
 }
+// light you placed in the room, falling on the real things near it
+static float3 lamps(float3 c, float2 frag, float2 u, constant Eye& e, texture2d<float, access::read> real) {
+    float3 out1 = c * e.lampInfo.z; int n = int(e.lampInfo.x + 0.5); if (n == 0) { return out1; }
+    bool deep1 = e.lampInfo.y > 0.5 && all(u > 0.0) && all(u < 1.0); float2 k = (frag - e.vp.xy) / e.vp.zw * 2.0 - 1.0; float3 look = normalize((e.head * float4(k.x * e.tanv.x, -k.y * e.tanv.y, -1.0, 0.0)).xyz), eye = e.head[3].xyz;
+    float3 p = deep1 ? spot(u, e, real) : eye + look * 2.4; float lum = dot(c, float3(0.3, 0.59, 0.11)); float3 paint = mix(float3(lum), c, 0.75) + 0.03;
+    for (int i = 0; i < min(n, 4); i++) { float3 d = p - e.lamp[i].xyz; float fall = e.lamp[i].w / (0.12 + dot(d, d) * 1.5); out1 += paint * e.glow[i].rgb * fall * 0.62; }
+    return out1;
+}
 vertex VOut backV(uint i [[vertex_id]], constant Eye& e [[buffer(0)]], texture2d<float> film [[texture(3)]]) {
     float2 p = float2((i << 1) & 2, i & 2); VOut o; o.pos = float4(p * float2(2, -2) + float2(-1, 1), 0, 1); o.uv = p; o.z = 1; o.g0 = o.g1 = o.g2 = o.g3 = o.g4 = o.g5 = float3(0.0);
     if (e.place.y > 0.003) { o.g0 = patch(film, float2(0.0), float2(0.5, 1.0), e.placeInfo.z); o.g1 = patch(film, float2(0.5, 0.0), float2(1.0), e.placeInfo.z); }
@@ -234,6 +245,7 @@ fragment float4 backF(VOut in [[stage_in]], constant Eye& e [[buffer(0)]], textu
     if (e.depth.w > 0.5) { float4 old = remembered(at, e, mem); far = mix(far, old.rgb * 0.92, old.a); }
     float3 r = tone(mix(far, c, f.x * f.y), e);
     if (e.night.x > 0.005) { r = r * (1.0 + e.night.x * 0.8) * (1.0 - 0.35 * e.night.x) + nightLight(u, e, real) * e.night.x * f.x * f.y; }
+    if (e.lampInfo.x > 0.5 || e.lampInfo.z < 0.995) { r = lamps(r, at, u, e, real); r = r / (1.0 + max(0.0, max(r.r, max(r.g, r.b)) - 0.85) * 0.8); }
     if (e.misc.y > 0.005) { r = mix(r, tone(around(at, e, photo, 0), e), e.misc.y); }
     float2 n = abs((in.pos.xy - e.vp.xy) / e.vp.zw * 2.0 - 1.0);
     r *= e.misc.w; if (e.place.y > 0.003) { r = mix(r, venue(at, e, in.g0, in.g1, sky), e.place.y); }
@@ -411,6 +423,9 @@ static float4 quadC(VOut in, constant Eye& e, constant Quad& q, texture2d<float>
         float in1 = smoothstep(1.02, 0.96, r / R), heart = exp(-dot(w, w) * 2.6) * (0.55 + 0.5 * v), rim = pow(1.0 - z, 3.0); c = c * (0.62 + 0.5 * z) + heart + rim * 0.35 * c + 0.5 * pow(saturate(dot(float3(w * float2(1, 1), z), normalize(float3(-0.45, -0.6, 0.66)))), 40.0);
         float halo = exp(-max(0.0, r - R) * 5.2) * (1.0 - in1) * (0.34 + 0.4 * v) * smoothstep(1.5, 1.05, r); return float4((saturate(c) * in1 * 0.96 + mix(c1, c2, 0.4) * halo) * fade, (in1 * 0.9 + halo * 0.12) * fade);
     }
+    if (kind == 13) {   // a bulb with no lamp: a soft bright heart and its own haze
+        float r = length(in.uv - 0.5) * 2.6, core = smoothstep(0.52, 0.36, r), haze = exp(-r * r * 3.4) * smoothstep(1.3, 0.8, r); float3 c = mix(q.color.rgb, float3(1.0), core * 0.72); float a = core * 0.95; return float4((c * a + q.color.rgb * haze * 0.55 * (1.0 - a)) * fade, a * fade);
+    }
     if (kind == 6) {
         float2 c = p - float2(-size.x * 0.5, size.y * 0.5); float d = abs(length(c) - size.x * 0.86);
         float a = (1.0 - smoothstep(0.0012, 0.0024, d)) * fade * 0.9; return float4(float3(a), a);
@@ -444,7 +459,7 @@ static float4 quadC(VOut in, constant Eye& e, constant Quad& q, texture2d<float>
     float2 out2 = max(abs(u - 0.5) - 0.47, 0.0); float beyond = smoothstep(0.0, 0.03, max(out2.x, out2.y));
     if (beyond > 0.0 && e.depth.w > 0.5) { float4 old = remembered(in.pos.xy + push, e, mem); g = mix(g, mix(g * 0.5, old.rgb, old.a), beyond); }
     if (e.misc.y > 0.005) { float3 ph = float3(0); for (int i = 0; i < 5; i++) { float t = float(i) * 2.399; ph += around(in.pos.xy + float2(cos(t), sin(t)) * 26.0 * q.look.w, e, photo, 4.5 * q.look.w); } g = mix(g, ph * 0.2, e.misc.y); }
-    g = tone(g, e) * e.misc.w; if (e.place.y > 0.003) { g = mix(g, venue(in.pos.xy + push, e, float3(0.25), float3(0.25), sky), e.place.y); }
+    g = tone(g, e) * e.misc.w * mix(1.0, e.lampInfo.z, 0.85); if (e.place.y > 0.003) { g = mix(g, venue(in.pos.xy + push, e, float3(0.25), float3(0.25), sky), e.place.y); }
     float l = dot(g, float3(0.3, 0.59, 0.11)); g = mix(float3(l), g, 0.82); float dark = min(0.96, q.tint.w + 0.26 * smoothstep(0.42, 0.85, l) * (1.0 - t0 * 0.6));
     g = mix(g, g * q.tint.rgb * 1.15, 0.6); g = g * (1.0 - dark) + q.tint.rgb * 0.018; g += (0.5 - in.uv.y) * 0.06 + 0.012;
     if (open1) {   // the weather, through the window or on one card of it

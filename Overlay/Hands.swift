@@ -84,7 +84,7 @@ final class Hand {
     var dir = V3(0, 0, -1), speed = V3(0, 0, 0), off = V3(0, 0, 0), aim = V3(0, 0, -1)
     var seen = -10.0, took = -10.0, born = -10.0, odd = 0, size: Float = 0.2, side: Float = 0, face: Float = 0, sign = 0
     var gap: Float = 1, base: Float = 0.9, low: Float = 1, closing: Float = 0, count = 0, loose = 0, armed = false, freeAt = -10.0
-    var want = false, pinched = false, palm = false, back = false, backAt = -10.0, palmSeen = -10.0, palmDir = V3(0, 0, -1), shown = V3(0, 0, -1), palmAt = 0.0, palmPinch = false, flips: [Double] = [], touch = -1, over = ""
+    var want = false, pinched = false, palm = false, back = false, backAt = -10.0, palmSeen = -10.0, wristFrom: V3?, wristMoved: Float = 0, palmDir = V3(0, 0, -1), shown = V3(0, 0, -1), palmAt = 0.0, palmPinch = false, flips: [Double] = [], touch = -1, over = ""
     var tips = [V3](repeating: V3(0, 0, -1), count: 4), joints: [V3] = [], nib = V3(0, 0, -1), nibSpeed = V3(0, 0, 0)
     // tapping with one finger, like on a real keyboard
     var finger = V3(0, 0, -1), fingerSpeed = V3(0, 0, 0), track: [(t: Double, yaw: Float, pitch: Float, size: Float)] = [], tapped: V3?, tapAt = -10.0, fingerOff = V3(0, 0, 0)

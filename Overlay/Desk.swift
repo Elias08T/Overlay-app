@@ -39,7 +39,7 @@ extension Stage {
         let r = p.pos - head.position, d = max(0.3, simd_length(r)), a = angles(r / d), k = sizeOf(p) / max(0.01, p.pop); return Patch(yaw: a.yaw, pitch: a.pitch, w: atanf(p.w * k / 2 / d), h: atanf(p.h * k / 2 / d))
     }
     func touching(_ a: Patch, _ b: Patch, _ gap: Float) -> Bool { abs(wrap(a.yaw - b.yaw)) < a.w + b.w + gap && abs(a.pitch - b.pitch) < a.h + b.h + gap }
-    private static let loose = ["banner", "caption", "center", "keys", "setup", "signin", "score", "lens", "board"]
+    private static let loose = ["banner", "caption", "center", "keys", "setup", "signin", "score", "lens", "board", "tools", "lamp0", "lamp1", "lamp2", "lamp3"]
     private func roomy() -> [Panel] { panels.filter { $0.open && !$0.isDock && $0.parent == nil && !Stage.loose.contains($0.id) } }
     /// the closest empty place for a window
     private func spotFor(_ q: Patch, _ taken: [Patch]) -> Patch {
@@ -75,7 +75,7 @@ extension Stage {
     /// gone for now if another window wants the space
     func cardHidden(_ c: Panel) -> Bool {
         guard let p = c.parent else { return true }; if ["ctabs", "csearch"].contains(c.id) { return false }
-        let a = patch(c); return panels.contains { $0 !== p && $0.parent == nil && $0.open && !$0.isDock && !["banner", "caption"].contains($0.id) && touching(a, patch($0), -0.01) }
+        let a = patch(c); return panels.contains { $0 !== p && $0.parent == nil && $0.open && !$0.isDock && !$0.lamp && !["banner", "caption", "tools"].contains($0.id) && touching(a, patch($0), -0.01) }
     }
     func rideCard(_ c: Panel, _ p: Panel) {
         c.scale = 1; let m = p.model, k = sizeOf(p), ck = sizeOf(c), up = p.up0(m), z = V3(m.columns.2.x, m.columns.2.y, m.columns.2.z)

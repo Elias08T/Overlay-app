@@ -37,7 +37,7 @@ extension Stage {
     }
     var directOK: Bool {
         guard set.direct, split, helloAt == nil, signView == nil, ready, let p = by["web"], p.open, p.isMedia, p.fade > 0.97, p.unfoldAt == nil, browser.live, game.part == .off, gfx.photoMix < 0.02 else { return false }
-        let a = patch(p); return !panels.contains { $0 !== p && $0.open && !$0.tucked && !$0.isDock && $0.parent !== p && $0.fade > 0.05 && touching(a, patch($0), 0) }
+        let a = patch(p); return !panels.contains { $0 !== p && $0.open && !$0.lamp && !$0.tucked && !$0.isDock && $0.parent !== p && $0.fade > 0.05 && touching(a, patch($0), 0) }
     }
     func runDirect() {
         guard let p = by["web"] else { return }; let d = browser.deck, n = browser.now

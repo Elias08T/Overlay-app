@@ -2,7 +2,7 @@ import MetalKit
 import MetalPerformanceShaders
 import simd
 
-struct EyeU { var vp = V4(0, 0, 1, 1), tanv = V4(1, 1, 1, 0), grade = V4(1, 0, 1, 0.5), cam = V4(0.5, 0.5, 0.5, 0.5), misc = V4(1, 0, 0, 0), pano = V4(6.28, 3.14, 1, 0), depth = V4(0, 0.85, 0.14, 0), mem = V4(0, 0, 0, 2.5), night = V4(0, 0, -1.4, 0), who = V4(0, 0, 0, 0), place = V4(0, 0, 0, -1), placeInfo = V4(2.6, 3, 0, 0), see = V4(1, 0.6, 0.5, 0), lens = V4(0, 0, 0, 0), head = matrix_identity_float4x4, turn = matrix_identity_float4x4 }
+struct EyeU { var vp = V4(0, 0, 1, 1), tanv = V4(1, 1, 1, 0), grade = V4(1, 0, 1, 0.5), cam = V4(0.5, 0.5, 0.5, 0.5), misc = V4(1, 0, 0, 0), pano = V4(6.28, 3.14, 1, 0), depth = V4(0, 0.85, 0.14, 0), mem = V4(0, 0, 0, 2.5), night = V4(0, 0, -1.4, 0), who = V4(0, 0, 0, 0), place = V4(0, 0, 0, -1), placeInfo = V4(2.6, 3, 0, 0), see = V4(1, 0.6, 0.5, 0), lens = V4(0, 0, 0, 0), lampInfo = V4(0, 0, 1, 0), lamp0 = V4(0, 0, 0, 0), lamp1 = V4(0, 0, 0, 0), lamp2 = V4(0, 0, 0, 0), lamp3 = V4(0, 0, 0, 0), glow0 = V4(0, 0, 0, 0), glow1 = V4(0, 0, 0, 0), glow2 = V4(0, 0, 0, 0), glow3 = V4(0, 0, 0, 0), head = matrix_identity_float4x4, turn = matrix_identity_float4x4 }
 struct QuadU { var mvp = matrix_identity_float4x4, size = V4(1, 1, 0, 0), look = V4(1, 0, 0, 0.5), tint = V4(1, 1, 1, 0.5), hover = V4(0, 0, 0, 0), uv = V4(1, 0.5, 0.5, 1), extra = V4(1, 0, 0, 0), color = V4(1, 1, 1, 0), hoverFix = V4(0.6, 0, 0, 0), hit = V4(0, 0, 0, 0), hitColor = V4(1, 1, 1, 0), eye = V4(0, 0, 1, 0), more = V4(0, 0, 0, 0.1), bend = V4(0, 0, 0, 1) }
 struct WarpU { var mid = V4(0, 0, 0, 0), lens = V4(0, 0, 0, 0), area = V4(0, 0, 0, 0) }
 struct MemU { var unhead = matrix_identity_float4x4, cam = V4(0, 0, 0, 0), mem = V4(0, 0, 0, 2.5), more = V4(1, 0, 1, 0) }
@@ -40,6 +40,8 @@ final class Renderer {
     var wantView: ((CGImage?) -> Void)?
     /// a plain grid with nothing corrected, to photograph through each lens
     var testGrid = false
+    /// lights you placed: where and how strong, their color, and how far the real room is turned down
+    var lamps = [V4](repeating: V4(0, 0, 0, 0), count: 4), lampColors = [V4](repeating: V4(1, 1, 1, 0), count: 4), lampCount = 0, dimmer: Float = 1
 
     @MainActor init?(view: MTKView) {
         guard let d = MTLCreateSystemDefaultDevice(), let q = d.makeCommandQueue(), let lib = d.makeDefaultLibrary() else { return nil }
@@ -232,6 +234,7 @@ final class Renderer {
             u.pano = photoInfo
             u.head = head; u.turn = turn; u.who.w = grain; u.who.x = k > 0 ? 1 : 0; u.who.z = sky != nil ? 1 : 0; u.place = place; u.placeInfo = placeInfo; u.see = V4(s.contrast / 10, s.grain / 10, s.crisp / 10, light ? 1 : 0)
             u.lens = what == .room ? V4(testGrid ? 0 : s.lensFix * 0.034, testGrid ? 0 : s.lensFix * 0.03, th / (H / 2), testGrid ? 0 : s.fringe * 0.0035) : V4(0, 0, 0, 0); u.who.y = testGrid && what == .room ? 1 : 0
+            u.lampInfo = V4(Float(lampCount), real != nil && !shot.wide ? 1 : 0, dimmer, 0); u.lamp0 = lamps[0]; u.lamp1 = lamps[1]; u.lamp2 = lamps[2]; u.lamp3 = lamps[3]; u.glow0 = lampColors[0]; u.glow1 = lampColors[1]; u.glow2 = lampColors[2]; u.glow3 = lampColors[3]
             let solid = real != nil && s.solid && photoMix < 0.5 && !shot.wide
             u.depth.x = solid ? 1 : 0; u.night = V4(real != nil && !shot.wide && photoMix < 0.5 ? night : 0, nightReach, floorY, 0); u.depth.w = s.fill && memory != nil ? 1 : 0; u.mem = V4(memAt.x, memAt.y, memAt.z, memFar)
             e.setScissorRect(MTLScissorRect(x: Int(x), y: 0, width: max(1, min(Int(w), Int(W) - Int(x))), height: Int(H)))

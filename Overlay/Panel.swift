@@ -32,6 +32,8 @@ final class Panel {
     var card = false
     /// a widget
     var small = false
+    /// a light in your room
+    var lamp = false
     /// which edge or corner your dot is on, in the window's own measure
     var gripAt = V2(1, -1)
     /// unfolding from the hello

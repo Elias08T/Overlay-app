@@ -28,6 +28,8 @@ struct Settings: Codable {
     var learn = true, catchUp = true, seenGrain: Float = 0.03, steady = false, hdr = false, smooth = true, edge = 0
     // how the room looks: 0 natural, 1 sharp, 2 smooth. cameraOff: how far the camera is from your eyes, 10 is worked out from your phone
     var picture = 0, cameraOff: Float = 10, blend = true
+    /// how far your real room is turned down
+    var dimRoom: Float = 0
     // the cards beside your window, video shown straight from its player, the ball of light and its voice
     var sides = true, direct = true, orb = true, voiceAt = 0, answers = true
     // icons

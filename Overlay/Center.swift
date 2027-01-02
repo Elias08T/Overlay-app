@@ -33,9 +33,11 @@ extension Stage {
             }
         }
         tall(0, "sun.max.fill", "Brightness", \.bright, 2, 14); tall(1, "speaker.wave.2.fill", "Sound", \.sounds, 0, 10); tall(2, "textformat.size", "Text size", \.textSize, 7, 20); tall(3, "macwindow", "Window size", \.windowSize, 6, 20)
-        round(cell(0, 4), handsOff ? "hand.raised.slash" : "hand.raised", "Hands off", handsOff, go("rest")); round(cell(1, 4), "camera.aperture", camera.lensNow == .walk ? "Walk lens" : "Wide lens", camera.lensNow == .wide, go("lens"))
+        round(cell(0, 4), handsOff ? "hand.raised.slash" : "hand.raised", "Hands off", handsOff, go("rest")); round(cell(1, 4), "camera.aperture", "Camera: " + ["natural", "sharp", "smooth"][max(0, min(2, set.picture))]) { [weak self] in guard let self else { return }; self.set.picture = (self.set.picture + 1) % 3; self.centerName = "" }
         round(cell(2, 4), "arrow.counterclockwise", "Fix the screen") { [weak self] in self?.rescue() }; round(cell(3, 4), "gearshape", "Settings", by["fit"]?.open == true, go("fit"))
-        var row = 5
+        round(cell(0, 5), taping ? "stop.circle.fill" : "record.circle", taping ? "Stop recording" : "Record", taping) { [weak self] in self?.record() }; round(cell(1, 5), "camera.fill", "Take a picture") { [weak self] in self?.takePicture() }
+        round(cell(2, 5), "plus.magnifyingglass", "Magnifier", by["zoom"]?.open == true, go("zoom")); round(cell(3, 5), "lightbulb.fill", "Add a light") { [weak self] in self?.addLight() }
+        var row = 6
         if by["film"]?.open == true {   // what's playing
             let r = cell(0, row, 4); p.card(r, u * 0.36); row += 1; let d = u - 36
             p.text("Video", r.minX + 40, r.midY - 20, 36, .semibold); p.text(player.rate > 0 ? "Playing" : "Paused", r.minX + 40, r.midY + 24, 27, .regular, p.soft)
@@ -52,7 +54,7 @@ extension Stage {
         }
     }
     /// how tall it needs to be for what's in it
-    private func centerSize(_ p: Panel) { p.h = 0.404 + (by["film"]?.open == true ? 0.0688 : 0) + (set.shortcuts ? 0.04 : 0) }
+    private func centerSize(_ p: Panel) { p.h = 0.4728 + (by["film"]?.open == true ? 0.0688 : 0) + (set.shortcuts ? 0.04 : 0) }
     /// shows the name of what you're pointing at
     func nameCenter() {
         guard let p = by["center"], p.open else { return }

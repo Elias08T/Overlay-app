@@ -112,7 +112,7 @@ extension Stage {
         case 4:
             pick(160, "Aim with", \.aim, ["Fingertips", "Looking", "Trackpad"])
             pick(268, "Camera", \.lens, ["Walk around", "Seated, wider"]) { [weak self] i in self?.change(to: i == 0 ? .walk : .wide) }
-            pick(376, "Bottom bar", \.dock, ["Always", "Look down", "Off"])
+            p.text("Start in", L, 420, 38, .medium); for (i, m) in Stage.modes.enumerated() { let w = (R - 470) / 3; p.button(CGRect(x: 470 + CGFloat(i) * w, y: 376, width: w - 12, height: 88), m.name, on: mode == i, size: 32) { [weak self] in self?.mode = i; UserDefaults.standard.set(i, forKey: "mode"); self?.redraw("home") } }
             say("Walk around pins windows to your room, so you can move past them.", 512); say("Seated shows more at once, but windows turn with you.", 558)
             p.button(CGRect(x: L, y: 600, width: 520, height: 84), set.holdStill ? "Hold still to press: on" : "Hold still to press: off", on: set.holdStill, size: 31) { [weak self] in self?.set.holdStill.toggle() }
             back(); next()

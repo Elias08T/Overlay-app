@@ -49,6 +49,8 @@ extension Stage {
         case "iconclear": set.iconStyle = 2; homePage = 0; show("apps", true)
         case "widgets": for w in ["wclock", "wweather", "wnext", "wmusic", "wpower"] { show(w, true) }; by["wweather"]!.w = 0.36; by["wclock"]!.w = 0.26; by["wclock"]!.h = 0.26; redrawAll()
         case "two": show("notes", true); show("web", true); show("clock", true); show("music", true); openApp("web")
+        case "lamp": show("home", true); set.dimRoom = 7; gfx.dimmer = 0.37; show("lamp0", true); show("lamp1", true)
+        case "tools": by["tools"]!.open = true; by["tools"]!.pos = V3(0, 0, -1); by["tools"]!.shownPos = V3(0, 0, -1); by["tools"]!.repaint(set)
         case "orb": show("notes", true); captions = true; orbLevel = 0.6
         case "gears": show("fit", true)
         case "gears1": show("fit", true); _ = Timer.scheduledTimer(withTimeInterval: 1 / 60, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.by["fit"]!.openedAt = CACurrentMediaTime() - 0.3; self?.by["fit"]!.stale = true } }
