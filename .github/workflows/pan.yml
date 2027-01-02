@@ -1,0 +1,12 @@
+name: pan
+on: { push: { branches: [pan] } }
+permissions: { contents: write }
+jobs:
+  get:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          sudo apt-get install -y -q imagemagick >/dev/null; mkdir o; cd o
+          for n in alps_field bergen belfast_sunset blouberg_sunrise_2 bell_park_pier birchwood autumn_forest_04 cape_hill bambanani_sunset snowy_forest_path_01 snowy_park_01 spruit_sunrise rogland_clear_night dikhololo_night satara_night lilienstein kiara_1_dawn evening_road_01 moonlit_golf the_sky_is_on_fire table_mountain_1 lakeside_sunrise lakes qwantani_night rocky_ridge goegap hochsal_field fouriesburg_mountain_midday golden_gate_hills noga beach_cloudy_bridge cape_recife_rock_pools alkantstrand_sunset mount_rainier kloofendal_misty_morning winter_lake_01 winter_evening snow_field golden_bay secluded_beach cape_st_blaize_cave; do
+            curl -sfL -A "Mozilla/5.0" "https://dl.polyhaven.org/file/ph-assets/HDRIs/extra/Tonemapped%20JPG/$n.jpg" -o t.jpg && { echo "$n $(stat -c %s t.jpg) $(identify -format %wx%h t.jpg)" >> list.txt; convert t.jpg -resize 1000x $n.jpg; } || echo "$n no" >> list.txt; done; rm -f t.jpg
+          git init -q -b panout; git add .; git -c user.name=b -c user.email=b@users.noreply.github.com commit -qm p; git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" panout
