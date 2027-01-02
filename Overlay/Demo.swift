@@ -34,6 +34,7 @@ extension Stage {
     """
     private func demoClear() { quiet = true; helloAt = nil; for p in panels where p.open && !p.isDock { show(p.id, false) }; quiet = false }
     private func demoScene(_ s: String) {
+        set = Settings(); mode = 0; sky.read(); tunes.read(ask: false)
         note = "Ideas for the desk\nWrite the opening paragraph"
         switch s {
         case "controls": show("notes", true); toggleCenter()

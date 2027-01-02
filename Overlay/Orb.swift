@@ -52,7 +52,7 @@ extension Stage {
         if glowOrb < 0.03 { ballAt = to } else if simd_length(to - ballAt) > 0.05 || ballMoves { ballMoves = simd_length(to - ballAt) > 0.008; ballAt += (to - ballAt) * (1 - expf(-dt * 4)) }
     }
     func drawOrb(_ out: inout [Quad], _ now: Double) {
-        guard glowOrb > 0.02 else { return }; var u = QuadU(); let z: Float = 0.13 * (0.6 + 0.4 * glowOrb), c = Palette.at(set.accentColor)
+        guard glowOrb > 0.02 else { return }; var u = QuadU(); let z: Float = 0.17 * (0.6 + 0.4 * glowOrb), c = Palette.at(set.accentColor)
         u.size = V4(z, z, 0, 12); u.look = V4(glowOrb, 0, 0, 0); u.extra = V4(0, orbLevel, 0, Float(now.truncatingRemainder(dividingBy: 1000))); u.color = V4(c.r, c.g, c.b, 0); u.hoverFix = V4(0, 0, 0, 0)
         out.append(Quad(u: u, model: M4(at: ballAt + V3(0, sinf(Float(now.truncatingRemainder(dividingBy: 600))) * 0.003, 0), facing: head.position), tex: nil))
     }

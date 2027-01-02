@@ -15,7 +15,7 @@ struct WindowState: Codable {
 
 struct Settings: Codable {
     // look
-    var textSize: Float = 12, windowSize: Float = 14, glassDark: Float = 3, glassBlur: Float = 4, round: Float = 8, rim: Float = 6, bend: Float = 9, shadow: Float = 5
+    var textSize: Float = 12, windowSize: Float = 12.5, glassDark: Float = 3, glassBlur: Float = 4, round: Float = 8, rim: Float = 6, bend: Float = 9, shadow: Float = 5
     // colors, each on its own
     var glassColor = 0, buttonColor = 0, pointerColor = 0, textColor = 0, accentColor = 6
     // shapes
@@ -43,7 +43,7 @@ struct Settings: Codable {
     // your viewer's lenses
     var lensFix: Float = 4, fringe: Float = 2
     // comfort
-    var eyeGap: Float = 3, roomSize: Float = 12.5, dockHeight: Float = 5, edgeFade: Float = 1
+    var eyeGap: Float = 3, roomSize: Float = 14, dockHeight: Float = 5, edgeFade: Float = 1
     // hands
     var aim = 0, dotSpeed: Float = 5, easyPinch: Float = 5, outline = false, flips = 2, holdStill = false
     var shortcuts = false, flipBack = false, airZoom = false
@@ -70,7 +70,7 @@ struct Settings: Codable {
         if old["grain"] == nil { s.sharp = min(s.sharp, plain.sharp) }   // the old sharpening made grain worse
         if old["edge"] == nil, s.glassColor == 0, s.glassDark == 4, s.glassBlur == 8 { s.glassDark = 5; s.glassBlur = 9; s.bend = 7; s.rim = min(s.rim, plain.rim) }   // the smoky glass from your pictures
         if old["picture"] == nil {   // the plain camera and clear glass. Your text, sizes, hands and colors for words stay
-            s.steady = false; s.grain = 0; s.sharp = plain.sharp; s.contrast = 10; s.bright = 10; s.color = 10; s.warm = 5; s.glassColor = 0; s.edge = 0; s.glassDark = plain.glassDark; s.glassBlur = plain.glassBlur; s.bend = plain.bend; s.rim = plain.rim; s.round = plain.round; s.edgeFade = min(s.edgeFade, 1); s.dock = 2
+            s.steady = false; s.grain = 0; s.sharp = plain.sharp; s.contrast = 10; s.bright = 10; s.color = 10; s.warm = 5; s.glassColor = 0; s.edge = 0; s.glassDark = plain.glassDark; s.glassBlur = plain.glassBlur; s.bend = plain.bend; s.rim = plain.rim; s.round = plain.round; s.edgeFade = min(s.edgeFade, 1); s.dock = 2; if s.roomSize < 14 { s.windowSize = min(s.windowSize, 12.5); s.roomSize = 14 }   // the camera fills more of your view, and windows stay the size they looked
         }
         if s.lens > 1 { s.lens = 0 }
         return s

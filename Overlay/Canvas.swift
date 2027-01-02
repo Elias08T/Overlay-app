@@ -65,8 +65,9 @@ final class Pen {
 
     /// y is the middle of the line. align: 0 left, 1 centre, 2 right
     func text(_ t: String, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat, _ weight: UIFont.Weight = .regular, _ color: UIColor? = nil, align: Int = 0, max: CGFloat? = nil) {
-        var f = font(size, weight), wd = width(t, f)
-        if let m = max, wd > m { f = font(size * Swift.max(0.55, m / wd), weight); wd = width(t, f) }
+        var t = t, f = font(size, weight), wd = width(t, f)
+        // a little smaller if it nearly fits. Past that it's cut with dots, so words never run under a button or get too small to read
+        if let m = max, wd > m { f = font(size * Swift.max(0.8, m / wd), weight); wd = width(t, f); if wd > m + 1 { while t.count > 1, width(t + "…", f) > m { t.removeLast() }; t = t.trimmingCharacters(in: .whitespaces) + "…"; wd = width(t, f) } }
         let px = align == 1 ? x - wd / 2 : align == 2 ? x - wd : x
         (t as NSString).draw(at: CGPoint(x: px, y: y - f.lineHeight / 2), withAttributes: [.font: f, .foregroundColor: color ?? ink])
     }

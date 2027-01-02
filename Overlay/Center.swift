@@ -64,12 +64,12 @@ extension Stage {
     /// The emptiest nice spot near where you're looking: beside your windows, not on top of them, and inside your view.
     func quietSpot(_ p: Panel, _ dist: Float) -> V3 {
         let f = angles(head.forward), w = p.w * sizeOf(p) / max(0.01, p.pop) / dist / 2, h = p.h * sizeOf(p) / max(0.01, p.pop) / dist / 2
-        let o: [(Float, Float, Float, Float, Float)] = panels.filter { $0 !== p && ($0.open || $0.isDock && dockOn) && !["banner", "caption"].contains($0.id) }.map { q in
-            let r = q.pos - head.position, d = max(0.3, simd_length(r)), a = angles(r / d), k = sizeOf(q) / max(0.01, q.pop); return (a.yaw, a.pitch, q.w * k / d / 2, q.h * k / d / 2 + (q.barred ? 0.04 : 0), q.isDock ? 1.5 : 7)
+        let o: [(Float, Float, Float, Float, Float)] = panels.filter { $0 !== p && ($0.open || $0.isDock && dockOn) && !$0.tucked && !["banner", "caption"].contains($0.id) }.map { q in
+            let r = q.pos - head.position, d = max(0.3, simd_length(r)), a = angles(r / d), k = sizeOf(q) / max(0.01, q.pop); return (a.yaw, a.pitch, q.w * k / d / 2, q.h * k / d / 2 + (q.barred ? 0.04 : 0), q.isDock ? 1.5 : q.card ? 0.5 : 7)
         }
         var best = direction(f.yaw, clamp(f.pitch, -0.3, 0.3)), least: Float = 1e9
         for i in -9...9 { for j in -4...4 {
-            let x = Float(i) * 0.075, y = clamp(f.pitch, -0.35, 0.35) + Float(j) * 0.08, yaw = f.yaw + x; var cost = abs(x) * 0.5 + abs(y - f.pitch) * 0.7 + max(0, abs(x) + w - 0.56) * 22 + max(0, abs(y - f.pitch) + h - 0.53) * 22
+            let x = Float(i) * 0.075, y = clamp(f.pitch, -0.35, 0.35) + Float(j) * 0.08, yaw = f.yaw + x; var cost = abs(x) * 0.5 + abs(y - f.pitch) * 1.9 + max(0, abs(x) + w - 0.56) * 22 + max(0, abs(y - f.pitch) + h - 0.53) * 22
             for q in o { let ox = min(w, q.2) * 2, a = max(0, min(ox, w + q.2 + 0.02 - abs(wrap(yaw - q.0)))), b = max(0, min(min(h, q.3) * 2, h + q.3 + 0.02 - abs(y - q.1))); cost += a * b / (4 * w * h) * q.4 }
             if cost < least - 1e-4 { least = cost; best = direction(yaw, y) }
         } }
