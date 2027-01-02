@@ -53,3 +53,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ```
+
+## Places
+
+The pictures `Overlay/Places/Place*.jpg` are made smaller from Poly Haven (https://polyhaven.com), which gives them away under CC0: Lakeside Sunrise, Rogland Clear Night, Snowy Forest Path 01, Secluded Beach, Cape Hill, Kiara 1 Dawn and Autumn Forest 04. The Mars picture is NASA/JPL-Caltech/MSSS/ASU and is fetched when you first go there.

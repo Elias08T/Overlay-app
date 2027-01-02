@@ -51,7 +51,7 @@ final class Panel {
     var onOpen: (() -> Void)?, onClose: (() -> Void)?
     /// pointer inside, 0...1 from the top left; for windows that take a live pointer
     var onPointer: ((V2, Bool) -> Void)?
-    var onScroll: ((V2) -> Void)?
+    var onScroll: ((V2) -> Void)?, scrollAt = V2(0.5, 0.5)
     var onTap: ((V2) -> Void)?
 
     init(_ id: String, _ title: String, _ w: Float, _ h: Float, px: Float = 1000) {

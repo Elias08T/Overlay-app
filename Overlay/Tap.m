@@ -56,3 +56,15 @@ BOOL RealTap(UIView *page, CGPoint at) {
         return YES;
     } @catch (NSException *x) { return NO; }
 }
+
+static BOOL quiet = NO;
+static id (*realInput)(id, SEL), (*realBar)(id, SEL);
+static UIView *nothing(void) { static UIView *v; static dispatch_once_t once; dispatch_once(&once, ^{ v = [[UIView alloc] initWithFrame:CGRectZero]; }); return v; }
+static id quietInput(id s, SEL c) { return quiet ? nothing() : realInput ? realInput(s, c) : nil; }
+static id quietBar(id s, SEL c) { return quiet ? nil : realBar ? realBar(s, c) : nil; }
+static void swap(Class k, SEL n, IMP with, IMP *old) { Method m = class_getInstanceMethod(k, n); if (!m) return; *old = method_getImplementation(m); class_replaceMethod(k, n, with, method_getTypeEncoding(m)); }
+void QuietKeyboard(BOOL on) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ Class k = NSClassFromString(@"WKContentView"); if (k) { swap(k, @selector(inputView), (IMP)quietInput, (IMP *)&realInput); swap(k, @selector(inputAccessoryView), (IMP)quietBar, (IMP *)&realBar); } });
+    quiet = on;
+}

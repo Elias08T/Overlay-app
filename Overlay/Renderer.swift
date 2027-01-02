@@ -2,7 +2,7 @@ import MetalKit
 import MetalPerformanceShaders
 import simd
 
-struct EyeU { var vp = V4(0, 0, 1, 1), tanv = V4(1, 1, 1, 0), grade = V4(1, 0, 1, 0.5), cam = V4(0.5, 0.5, 0.5, 0.5), misc = V4(1, 0, 0, 0), pano = V4(6.28, 3.14, 1, 0), depth = V4(0, 0.85, 0.14, 0), mem = V4(0, 0, 0, 2.5), night = V4(0, 0, -1.4, 0), who = V4(0, 0, 0, 0), place = V4(0, 0, 0, -1), placeInfo = V4(2.6, 3, 0, 0), see = V4(1, 0.6, 0.5, 0), lens = V4(0, 0, 0, 0), lampInfo = V4(0, 0, 1, 0), lamp0 = V4(0, 0, 0, 0), lamp1 = V4(0, 0, 0, 0), lamp2 = V4(0, 0, 0, 0), lamp3 = V4(0, 0, 0, 0), glow0 = V4(0, 0, 0, 0), glow1 = V4(0, 0, 0, 0), glow2 = V4(0, 0, 0, 0), glow3 = V4(0, 0, 0, 0), head = matrix_identity_float4x4, turn = matrix_identity_float4x4 }
+struct EyeU { var vp = V4(0, 0, 1, 1), tanv = V4(1, 1, 1, 0), grade = V4(1, 0, 1, 0.5), cam = V4(0.5, 0.5, 0.5, 0.5), misc = V4(1, 0, 0, 0), pano = V4(6.28, 3.14, 1, 0), depth = V4(0, 0.85, 0.14, 0), mem = V4(0, 0, 0, 2.5), night = V4(0, 0, -1.4, 0), who = V4(0, 0, 0, 0), place = V4(0, 0, 0, -1), placeInfo = V4(2.6, 3, 0, 0), see = V4(1, 0.6, 0.5, 0), lens = V4(0, 0, 0, 0), lampInfo = V4(0, 0, 1, 0), lamp0 = V4(0, 0, 0, 0), lamp1 = V4(0, 0, 0, 0), lamp2 = V4(0, 0, 0, 0), lamp3 = V4(0, 0, 0, 0), glow0 = V4(0, 0, 0, 0), glow1 = V4(0, 0, 0, 0), glow2 = V4(0, 0, 0, 0), glow3 = V4(0, 0, 0, 0), world = V4(0, 9, 0, 0), head = matrix_identity_float4x4, turn = matrix_identity_float4x4 }
 struct QuadU { var mvp = matrix_identity_float4x4, size = V4(1, 1, 0, 0), look = V4(1, 0, 0, 0.5), tint = V4(1, 1, 1, 0.5), hover = V4(0, 0, 0, 0), uv = V4(1, 0.5, 0.5, 1), extra = V4(1, 0, 0, 0), color = V4(1, 1, 1, 0), hoverFix = V4(0.6, 0, 0, 0), hit = V4(0, 0, 0, 0), hitColor = V4(1, 1, 1, 0), eye = V4(0, 0, 1, 0), more = V4(0, 0, 0, 0.1), bend = V4(0, 0, 0, 1) }
 struct WarpU { var mid = V4(0, 0, 0, 0), lens = V4(0, 0, 0, 0), area = V4(0, 0, 0, 0) }
 struct MemU { var unhead = matrix_identity_float4x4, cam = V4(0, 0, 0, 0), mem = V4(0, 0, 0, 2.5), more = V4(1, 0, 1, 0) }
@@ -39,7 +39,9 @@ final class Renderer {
     /// set this to get one picture of what you see, windows and all
     var wantView: ((CGImage?) -> Void)?
     /// a plain grid with nothing corrected, to photograph through each lens
-    var testGrid = false
+    var testGrid = false, world = V4(0, 9, 0, 0)
+    /// shown together with a live page
+    var inStep = false
     /// lights you placed: where and how strong, their color, and how far the real room is turned down
     var lamps = [V4](repeating: V4(0, 0, 0, 0), count: 4), lampColors = [V4](repeating: V4(1, 1, 1, 0), count: 4), lampCount = 0, dimmer: Float = 1
 
@@ -203,7 +205,7 @@ final class Renderer {
             f.setRenderPipelineState(warp); f.setDepthStencilState(flat); f.setFragmentTexture(scene, index: 0); f.setViewport(MTLViewport(originX: 0, originY: 0, width: Double(W), height: Double(H), znear: 0, zfar: 1))
             for k in [Float(-1), 1] {
                 let shift = Renderer.shift(s, k, px), x = k > 0 ? W / 2 : 0, sx = k > 0 ? Float(sw) / 2 : 0
-                var u = WarpU(); u.mid = V4(x + shift + W / 4, H / 2, sx + shift * g * fine + Float(sw) / 4, Float(sh) / 2); u.lens = V4(k1, k2, th / (H / 2), testGrid ? 0 : s.fringe * 0.0035); u.area = V4(sx, sx + Float(sw) / 2, fine, 0)
+                var u = WarpU(); u.mid = V4(x + shift + W / 4, H / 2, sx + shift * g * fine + Float(sw) / 4, Float(sh) / 2); u.lens = V4(k1, k2, th / (H / 2), testGrid ? 0 : s.fringe * 0.0035); u.area = V4(sx, sx + Float(sw) / 2, fine, s.soft * 0.12 * fine)
                 f.setScissorRect(MTLScissorRect(x: Int(x), y: 0, width: Int(W / 2), height: Int(H)))
                 f.setFragmentBytes(&u, length: MemoryLayout<WarpU>.stride, index: 0); f.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             }
@@ -214,7 +216,9 @@ final class Renderer {
         }
         if let want = wantView { wantView = nil; picture(of: shot, quads, s, flipped, room, blurred, cb, want) }
         cb.addCompletedHandler { [weak self] b in _ = keep.count; let t = b.gpuEndTime - b.gpuStartTime; DispatchQueue.main.async { if let self, t > 0 { self.cost += (t - self.cost) * 0.05 } } }
-        cb.present(drawable); cb.commit()
+        // a live page is moved by the phone's own screen. Showing this picture in the very same moment keeps the two from drifting apart
+        if let l = view.layer as? CAMetalLayer, l.presentsWithTransaction != inStep { l.presentsWithTransaction = inStep }
+        if inStep { cb.commit(); cb.waitUntilScheduled(); drawable.present() } else { cb.present(drawable); cb.commit() }
     }
 
     static func halfView(_ s: Settings, _ split: Bool) -> Float { tanf((split ? 78 : 62) * .pi / 360) / (s.roomSize / 10) }
@@ -231,7 +235,7 @@ final class Renderer {
             u.grade = V4(s.bright / 10, (s.warm - 5) / 5, s.color / 10, s.sharp * 0.11)
             u.cam = shot.lens
             u.misc = V4(flipped ? -1 : 1, photoMix, split ? s.edgeFade * 0.2 : 0, pictureOn)
-            u.pano = photoInfo
+            u.pano = photoInfo; u.world = world
             u.head = head; u.turn = turn; u.who.w = grain; u.who.x = k > 0 ? 1 : 0; u.who.z = sky != nil ? 1 : 0; u.place = place; u.placeInfo = placeInfo; u.see = V4(s.contrast / 10, s.grain / 10, s.crisp / 10, light ? 1 : 0)
             u.lens = what == .room ? V4(testGrid ? 0 : s.lensFix * 0.034, testGrid ? 0 : s.lensFix * 0.03, th / (H / 2), testGrid ? 0 : s.fringe * 0.0035) : V4(0, 0, 0, 0); u.who.y = testGrid && what == .room ? 1 : 0
             u.lampInfo = V4(Float(lampCount), real != nil && !shot.wide ? 1 : 0, dimmer, 0); u.lamp0 = lamps[0]; u.lamp1 = lamps[1]; u.lamp2 = lamps[2]; u.lamp3 = lamps[3]; u.glow0 = lampColors[0]; u.glow1 = lampColors[1]; u.glow2 = lampColors[2]; u.glow3 = lampColors[3]

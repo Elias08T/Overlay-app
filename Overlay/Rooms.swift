@@ -9,11 +9,18 @@ extension Stage {
         // browser: the page, with its bar above
         let web = Panel("web", "Browser", 1.02, 0.605, px: 1400); web.home = V2(0, 0.04); web.dist = 1.52; web.corner = 0.03
         add(web) { [weak self] p in self?.drawWebStart(p) }
-        web.onOpen = { [weak self] in guard let self else { return }; self.by["web"]!.isMedia = !self.browser.home; self.typingTo = self.browser.home ? "webbar" : "web"; self.show("webbar", true) }
-        web.onClose = { [weak self] in self?.webMore = false; self?.show("webbar", false); if self?.typingTo.hasPrefix("web") == true { self?.typingTo = "notes" } }
+        web.onOpen = { [weak self] in guard let self else { return }; self.by["web"]!.isMedia = !self.browser.home; self.typingTo = self.browser.home ? "webbar" : "web"; self.show("webbar", true); self.browser.rest(false) }
+        web.onClose = { [weak self] in self?.webMore = false; self?.browser.rest(true); self?.show("webbar", false); if self?.typingTo.hasPrefix("web") == true { self?.typingTo = "notes" } }
         web.onTap = { [weak self] u in guard let self, !self.browser.home else { return }; self.typingTo = "web"; self.browser.tap(u); self.redraw("keys"); self.redraw("webbar") }
-        web.onScroll = { [weak self] d in guard let self, !self.browser.home else { return }; self.browser.scroll(V2(d.x, d.y), at: V2(0.5, 0.5)) }
+        web.onScroll = { [weak self] d in guard let self, !self.browser.home else { return }; self.browser.scroll(V2(d.x, d.y), at: self.by["web"]!.scrollAt) }
         let sg = Panel("signin", "Sign in", 0.56, 0.3, px: 1120); sg.home = V2(0, 0.04); sg.dist = 1.05; sg.fixedShape = true; add(sg) { [weak self] p in self?.drawSignIn(p) }
+        let ak = Panel("ask", "Question", 0.5, 0.27, px: 1000); ak.home = V2(0, 0.02); ak.dist = 1.02; ak.fixedShape = true; add(ak) { [weak self] p in
+            guard let self, let a = self.asking else { return }; p.text(a.0, p.w / 2, 82, 44, .semibold, align: 1, max: p.w - 90)
+            var line = "", y: CGFloat = 158; let f = p.font(32, .regular); for w in a.1.prefix(260).split(whereSeparator: { $0 == " " || $0 == "\n" }) { let t = line.isEmpty ? String(w) : line + " " + w; if p.width(t, f) > p.w - 110, !line.isEmpty { p.text(line, p.w / 2, y, 32, .regular, p.soft, align: 1, max: p.w - 90); y += 44; line = String(w); if y > p.h - 170 { line = ""; break } } else { line = t } }
+            if !line.isEmpty { p.text(line, p.w / 2, y, 32, .regular, p.soft, align: 1, max: p.w - 90) }
+            let w: CGFloat = 340, by = p.h - 124; if let no = a.3 { p.button(CGRect(x: p.w / 2 - w - 10, y: by, width: w, height: 94), no, size: 34) { [weak self] in self?.answer(false) }; p.button(CGRect(x: p.w / 2 + 10, y: by, width: w, height: 94), a.2, on: true, size: 34) { [weak self] in self?.answer(true) } } else { p.button(CGRect(x: p.w / 2 - w / 2, y: by, width: w, height: 94), a.2, on: true, size: 34) { [weak self] in self?.answer(true) } }
+        }
+        ak.onClose = { [weak self] in self?.answer(false) }
         let bar = Panel("webbar", "Address", 0.78, 0.07, px: 1220); bar.home = V2(0, 0.34); bar.dist = 1.25; bar.corner = 0.035; bar.fixedShape = true
         add(bar) { [weak self] p in self?.drawWebBar(p) }
 
@@ -22,7 +29,7 @@ extension Stage {
         cl.onOpen = { [weak self] in guard let self else { return }; if self.claude.web.url == nil { self.claude.go("https://claude.ai/new") }; self.typingTo = "claude"; self.show("claudebar", true) }
         cl.onClose = { [weak self] in self?.show("claudebar", false); if self?.typingTo == "claude" { self?.typingTo = "notes" } }
         cl.onTap = { [weak self] u in self?.typingTo = "claude"; self?.claude.tap(u); self?.redraw("keys") }
-        cl.onScroll = { [weak self] d in self?.claude.scroll(d, at: V2(0.55, 0.45)) }
+        cl.onScroll = { [weak self] d in if let self { self.claude.scroll(d, at: self.by["claude"]!.scrollAt) } }
         let cb = Panel("claudebar", "Claude bar", 0.72, 0.075, px: 1120); cb.home = V2(0.02, 0.35); cb.dist = 1.25; cb.corner = 0.037; cb.fixedShape = true
         add(cb) { [weak self] p in
             guard let self else { return }; let b = p.h - 24
@@ -52,18 +59,7 @@ extension Stage {
             p.slider(834, 252, 220, CGFloat(self.slice))
             p.button(CGRect(x: 1082, y: 206, width: 110, height: 92), "", size: 32, symbol: "plus", repeats: true) { [weak self] in guard let self else { return }; self.slice = min(1, self.slice + 0.03) }
         }
-        let places = Panel("places", "Places", 0.62, 0.53, px: 1240); places.home = V2(0, 0.06); places.fixedShape = true
-        add(places) { [weak self] p in
-            guard let self else { return }
-            p.text(self.going == nil ? "Go somewhere" : "On the way. The first trip takes a moment.", 56, 78, 46, .light, max: p.w - 440)
-            if self.around { p.button(CGRect(x: p.w - 380, y: 36, width: 330, height: 84), "Back to my room", on: true, size: 32) { [weak self] in self?.setAround(false) } }
-            for (i, q) in Stage.places.enumerated() {
-                let w = (p.w - 112 - 40) / 3, r = CGRect(x: 56 + CGFloat(i % 3) * (w + 20), y: 146 + CGFloat(i / 3) * 270, width: w, height: 250)
-                p.button(r, "", on: self.going == i, radius: 40) { [weak self] in self?.goTo(i) }
-                p.symbol(q.1, r.midX, r.midY - 34, 74, i == 2 ? UIColor(red: 0.85, green: 0.45, blue: 0.3, alpha: 1) : p.ink); p.text(q.0, r.midX, r.maxY - 52, 33, .regular, align: 1, max: w - 30)
-            }
-            p.text("Photos: P. Horálek/ESO, T. Matsopoulos/ESO (CC BY 4.0), NASA/JPL-Caltech/MSSS/ASU. Planets: Solar System Scope (CC BY 4.0)", 56, p.h - 68, 23, .regular, p.soft, max: p.w - 112)
-        }
+        buildPlaces(); buildIsland()
         let setup = Panel("setup", "Setup", 0.6, 0.43, px: 1200); setup.home = V2(0, 0.05); setup.dist = 1.15; setup.fixedShape = true; add(setup) { [weak self] p in self?.drawSetup(p) }
         let ctr = Panel("center", "Controls", 0.3, 0.4728, px: 840); ctr.fixedShape = true; ctr.corner = 0.048; add(ctr) { [weak self] p in self?.drawCenter(p) }
         let cap = Panel("caption", "Captions", 0.62, 0.11, px: 1240); cap.home = V2(0, -0.3); cap.dist = 1.2; cap.corner = 0.03; cap.fixedShape = true; add(cap) { [weak self] p in self?.drawCaption(p) }
@@ -151,15 +147,20 @@ extension Stage {
                 let c = CGRect(x: r.maxX - 54, y: r.minY + 10, width: 44, height: 44); UIColor(white: 0.08, alpha: 0.72).setFill(); UIBezierPath(ovalIn: c).fill(); p.symbol("xmark", c.midX, c.midY, 18, .white, weight: .semibold); p.hits.append(Hit(rect: c, repeats: false) { [weak self] in self?.browser.close(i) })
             }
             y += h + 142
+        } else if !browser.lastTime.isEmpty {
+            p.text("Last time", M, y + 14, 34, .semibold); let g: CGFloat = 24, w = (p.w - M * 2 - g * 3) / 4
+            for (n, q) in browser.lastTime.prefix(4).enumerated() { let r = CGRect(x: M + CGFloat(n) * (w + g), y: y + 50, width: w, height: 92); p.card(r, 28); p.text(q[0], r.midX, r.midY, 26, .medium, align: 1, max: w - 40); p.hits.append(Hit(rect: r, repeats: false) { [weak self] in self?.browser.open(q[1]); self?.typingTo = "web" }) }
+            y += 190
         } else { y = 104 }
         p.text("Favorites", M, y + 14, 34, .semibold)
         let all = myApps.map { ($0.name, $0.url, $0.a, $0.b) } + Browser.start.enumerated().map { let k = Stage.apps[[0, 6, 4, 8, 3, 9, 13, 1, 12, 10][$0.offset % 10]]; return ($0.element.0, $0.element.2, k.1, k.2) }
-        let n = 8, cw = (p.w - M * 2 + 20) / CGFloat(n), d: CGFloat = 104, rows = open.isEmpty ? 3 : 2
+        let n = 8, cw = (p.w - M * 2 + 20) / CGFloat(n), d: CGFloat = 104, rows = open.isEmpty && browser.lastTime.isEmpty ? 3 : 2
         for (i, q) in all.prefix(n * rows).enumerated() {
             let x = M - 10 + (CGFloat(i % n) + 0.5) * cw, r = CGRect(x: x - d / 2, y: y + 58 + CGFloat(i / n) * 178, width: d, height: d)
             p.site(r, q.0, q.1, q.2, q.3, again); p.text(q.0, x, r.maxY + 28, 25, .regular, align: 1, max: cw - 12)
             p.hits.append(Hit(rect: CGRect(x: x - cw / 2 + 6, y: r.minY - 8, width: cw - 12, height: 160), repeats: false) { [weak self] in self?.browser.open(q.1); self?.typingTo = "web" })
         }
+        do { let r = CGRect(x: p.w - M - 230, y: y - 18, width: 230, height: 64); p.text("Clear browser", r.maxX, r.midY, 27, .regular, p.soft, align: 2); p.hits.append(Hit(rect: r, repeats: false) { [weak self] in self?.ask("Clear the browser?", "This closes every tab, forgets where you've been and signs you out of every site, Claude too. Saved logins stay.", "Clear", "Keep it") { if $0 { self?.browser.forget() } } }) }
     }
     private func drawToday(_ p: Pen) {
         let f = DateFormatter(); f.setLocalizedDateFormatFromTemplate("EEEEMMMMd"); p.text(f.string(from: Date()), 56, 74, 46, .medium, max: p.w - 260)
@@ -185,6 +186,7 @@ extension Stage {
         if webMore {
             let site = thisSite
             end("keyboard", on: by["keys"]?.open == true) { [weak self] in self?.show("keys") }
+            end("textformat.size") { [weak self] in guard let self, !self.browser.home else { return }; self.banner("textformat.size", "Page size \(self.browser.bigger())%", "Overlay remembers it for this site.") }
             end("popcorn", on: cinemaOn) { [weak self] in self?.cinema() }
             end("person.crop.circle") { [weak self] in guard let self, !self.browser.home else { return }; self.askToSignIn(self.browser) }
             end(site.map { myApps.contains($0) } ?? false ? "star.fill" : "star") { [weak self] in if let a = self?.thisSite { self?.toggleApp(a) } }
@@ -318,8 +320,8 @@ extension Stage {
             }
             y += 112; choose("Font", \.font, ["System", "Round", "Serif", "Code"])
         case 1:
-            if !deep { slide("Text size", \.textSize, 7, 20); slide("Window size", \.windowSize, 6, 20); slide("Darker glass", \.glassDark, 0, 9); slide("Frosted", \.glassBlur, 0, 10); slide("Edge shine", \.rim, 0, 10); yes("Match the room's light", \.blend); yes("Side cards", \.sides); return }
-            slide("Edge bend", \.bend, 0, 10); slide("Roundness", \.round, 0, 10); slide("Shadow", \.shadow, 0, 10)
+            if !deep { slide("Text size", \.textSize, 7, 20); slide("Window size", \.windowSize, 6, 20); slide("Darker glass", \.glassDark, 0, 9); slide("Frosted", \.glassBlur, 0, 10); slide("Soften the dots", \.soft, 0, 10); yes("Match the room's light", \.blend); yes("Side cards", \.sides); return }
+            slide("Edge bend", \.bend, 0, 10); slide("Roundness", \.round, 0, 10); slide("Edge shine", \.rim, 0, 10); slide("Shadow", \.shadow, 0, 10)
             choose("Button shape", \.buttonShape, ["Round", "Soft", "Square"]); choose("Button fill", \.buttonFill, ["Thin line", "Soft", "Solid"]); yes("Stick to walls", \.walls); yes("Window shape", \.freeShape, ["Keep", "Any"])
         case 2:
             if !deep {
@@ -332,7 +334,7 @@ extension Stage {
             slide("Smooth the grain", \.grain, 0, 10); slide("Text clarity", \.crisp, 0, 10); slide("Contrast", \.contrast, 6, 14)
             yes("Learn its grain", \.learn); yes("Catch up when I turn", \.catchUp); yes("Blend pictures", \.steady); yes("HDR camera, try it", \.hdr); yes("Extra smooth", \.smooth) 
         case 3:
-            if !deep { slide("Dim my room", \.dimRoom, 0, 10); name("Lights in my room"); p.button(CGRect(x: X, y: y, width: 656, height: 74), "Add a light", on: true, size: 30) { [weak self] in self?.addLight() }; y += row; choose("Watch in", \.place, Stage.watch); yes("Night light in the dark", \.nightLight); yes("Stick to walls", \.walls); yes("Live video", \.direct); return }
+            if !deep { slide("Dim my room", \.dimRoom, 0, 10); name("Lights in my room"); p.button(CGRect(x: X, y: y, width: 656, height: 74), "Add a light", on: true, size: 30) { [weak self] in self?.addLight() }; y += row; choose("Watch in", \.place, Stage.watch); yes("Night light in the dark", \.nightLight); yes("Stick to walls", \.walls); yes("Clear for people", \.people); yes("Live glass up top", \.island); return }
             slide("Edge fade", \.edgeFade, 0, 5)
             choose("Camera", \.lens, ["Walk around", "Seated, wider"]) { [weak self] i in self?.change(to: i == 0 ? .walk : .wide) }
             yes("Past the camera", \.fill, ["Soft edge", "Remembered room"]); yes("Real things in front", \.solid, ["Ignore", "Cover windows"])

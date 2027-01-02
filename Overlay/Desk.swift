@@ -29,7 +29,7 @@ extension Stage {
     func goHome() {
         guard helloAt == nil else { return }; if by["setup"]?.open == true { if setupStep == 6 { triedPalm = true; tick(.open); redraw("setup") }; return }
         let h = by["home"]!, a = angles(simd_normalize(h.pos - head.position)), f = angles(head.forward), near = abs(wrap(a.yaw - f.yaw)) < 0.7 && abs(a.pitch - f.pitch) < 0.7
-        if h.open, near, panels.contains(where: { $0 !== h && $0.open && !$0.isDock && $0.parent == nil && !["banner", "caption", "center"].contains($0.id) }) { show("home", false) } else { openApp("home") }
+        if h.open, near, panels.contains(where: { $0 !== h && $0.open && !$0.isDock && $0.parent == nil && !["banner", "island", "caption", "center"].contains($0.id) }) { show("home", false) } else { openApp("home") }
     }
 
     // MARK: keeping windows apart
@@ -39,7 +39,7 @@ extension Stage {
         let r = p.pos - head.position, d = max(0.3, simd_length(r)), a = angles(r / d), k = sizeOf(p) / max(0.01, p.pop); return Patch(yaw: a.yaw, pitch: a.pitch, w: atanf(p.w * k / 2 / d), h: atanf(p.h * k / 2 / d))
     }
     func touching(_ a: Patch, _ b: Patch, _ gap: Float) -> Bool { abs(wrap(a.yaw - b.yaw)) < a.w + b.w + gap && abs(a.pitch - b.pitch) < a.h + b.h + gap }
-    private static let loose = ["banner", "caption", "center", "keys", "setup", "signin", "score", "lens", "board", "tools", "lamp0", "lamp1", "lamp2", "lamp3"]
+    private static let loose = ["banner", "caption", "center", "keys", "setup", "signin", "ask", "score", "lens", "board", "tools", "lamp0", "lamp1", "lamp2", "lamp3", "wlaptop", "wweb"]
     private func roomy() -> [Panel] { panels.filter { $0.open && !$0.isDock && $0.parent == nil && !Stage.loose.contains($0.id) } }
     /// the closest empty place for a window
     private func spotFor(_ q: Patch, _ taken: [Patch]) -> Patch {

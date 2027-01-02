@@ -14,7 +14,7 @@ extension Stage {
         _ = Timer.scheduledTimer(withTimeInterval: 1 / 60, repeats: true) { [weak self] _ in MainActor.assumeIsolated {
             guard let self else { return }
             let now = CACurrentMediaTime(), t = now - t0
-            let h = M4(simd_quatf(angle: Float(sin(t * 0.7)) * 0.003, axis: V3(0, 1, 0)))
+            let sway = scene == "drift", h = M4(simd_quatf(angle: Float(sin(t * (sway ? 2.2 : 0.7))) * (sway ? 0.22 : 0.003), axis: simd_normalize(V3(sway ? 0.4 : 0, 1, 0))))
             self.camera.feed(Shot(pixels: grains.isEmpty ? px : grains[Int(t * 30) % grains.count], lens: V4(0.72, 0.96, 0.5, 0.5), aspect: 4 / 3, head: h, time: now, wide: false, depth: nil), [wall])
             func at(_ n: Int, _ s: Double, _ go: () -> Void) { if step == n, t > s { step += 1; go() } }
             at(0, 1.2) { self.split = scene != "flat"; self.sheet.isHidden = self.split; self.demoClear(); self.demoScene(scene); if let f = self.demoHand(scene) { hand = f } }
@@ -36,6 +36,7 @@ extension Stage {
     private func demoScene(_ s: String) {
         set = Settings(); mode = 0; sky.read(); tunes.read(ask: false)
         note = "Ideas for the desk\nWrite the opening paragraph"
+        if s.hasPrefix("go-") { set.air = false; visit(String(s.dropFirst(3))); return }
         switch s {
         case "controls": show("notes", true); toggleCenter()
         case "controls2": gfxFilm(); show("film", true); player.pause(); toggleCenter()
@@ -49,6 +50,14 @@ extension Stage {
         case "icons": homePage = 4; show("apps", true)
         case "iconclear": set.iconStyle = 2; homePage = 0; show("apps", true)
         case "widgets": for w in ["wclock", "wweather", "wnext", "wmusic", "wpower"] { show(w, true) }; by["wweather"]!.w = 0.36; by["wclock"]!.w = 0.26; by["wclock"]!.h = 0.26; redrawAll()
+        case "deskwidget": show("wlaptop", true); show("wweb", true); redrawAll()
+        case "widgetroom": homePage = 3; show("apps", true); redrawAll()
+        case "places": show("places", true)
+        case "reach1": set.reach = 0; visit("lake"); show("notes", true)
+        case "reach2": set.reach = 1; visit("milkyway")
+        case "worldweb": visit("summit"); browser.open("https://en.wikipedia.org/wiki/Saturn"); show("web", true)
+        case "island": timerEnds = CACurrentMediaTime() + 300; show("home", true)
+        case "people": show("notes", true); openApp("notes"); _ = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.peopleTwice = true; self?.sawPeople([(V3(0, 0, -1), 0.2, 0.3)]) } }
         case "two": show("notes", true); show("web", true); show("clock", true); show("music", true); openApp("web")
         case "lamp": show("home", true); set.dimRoom = 7; gfx.dimmer = 0.37; show("lamp0", true); show("lamp1", true)
         case "tools": by["tools"]!.open = true; by["tools"]!.pos = V3(0, 0, -1); by["tools"]!.shownPos = V3(0, 0, -1); by["tools"]!.repaint(set)
@@ -61,6 +70,27 @@ extension Stage {
         case "grid": gridSince = CACurrentMediaTime()
         case "pill": show("home", true)
         case "tap": browser.home = false; show("web", true); browser.web.loadHTMLString("<meta name=viewport content='width=device-width'><body style='margin:0;background:#163;color:#fff;font:40px sans-serif' onclick=\"n++;d.textContent='clicks '+n+' real '+event.isTrusted+' active '+(navigator.userActivation?navigator.userActivation.isActive:'?')\"><div id=d style='padding:60px'>no click yet</div><script>n=0</script>", baseURL: URL(string: "https://www.xbox.com/play")); DispatchQueue.main.asyncAfter(deadline: .now() + 4) { print("live", self.browser.live, "direct", self.direct); print("RealTap", RealTap(self.browser.web, CGPoint(x: 500, y: 300))) }; DispatchQueue.main.asyncAfter(deadline: .now() + 6) { self.browser.web.evaluateJavaScript("d.textContent") { v, _ in print("TAP RESULT", v as Any); fflush(stdout) } }
+        case "menu": browser.home = false; show("web", true); browser.web.loadHTMLString("<body style='margin:0;padding:60px;font:30px sans-serif;background:#eef'><select id=s style='font-size:26px' onchange='t.textContent=this.value'><option>Apple<option>Banana<option>Cherry<option>Melon</select><p id=t>none</p><input type=date id=d style='font-size:26px'><p><button onclick='t.textContent=confirm(\"Delete this page?\")' style='font-size:26px'>Ask</button>", baseURL: URL(string: "https://example.com"))
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { self.browser.tap(V2(0.11, 0.15)) }
+        case "logins": _ = Vault.keep("github.com", "someone@example.com", "not a real one"); print("KEPT", Vault.users("github.com"), Vault.secret("github.com", "someone@example.com") == "not a real one"); browser.open("https://github.com/login"); show("web", true); DispatchQueue.main.asyncAfter(deadline: .now() + 12) { self.askToSignIn(self.browser) }
+        case "filled": print("KEPT", Vault.keep("github.com", "someone@example.com", "not a real one")); browser.open("https://github.com/login"); show("web", true); DispatchQueue.main.asyncAfter(deadline: .now() + 12) { self.show("signin", false); self.browser.fill("someone@example.com") }
+        case "ask": ask("github.com", "Are you sure you want to delete this? You can't get it back once it's gone.", "OK", "Cancel") { _ in }
+        case "fail": browser.open("https://nothing-here.invalid"); show("web", true)
+        case "pick": browser.home = false; show("web", true); browser.web.loadHTMLString("<body style='margin:0;padding:60px;font:30px sans-serif'><select style='font-size:26px' onchange='t.textContent=\"picked \"+this.value'><option>Apple<option>Banana<option>Cherry</select><p id=t>none</p>", baseURL: URL(string: "https://example.com"))
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { self.browser.tap(V2(0.11, 0.15)) }; DispatchQueue.main.asyncAfter(deadline: .now() + 6) { self.browser.tap(V2(0.14, 0.42)) }
+        case "drift": browser.home = false; show("web", true); browser.web.loadHTMLString("<body style='margin:0;background:#fff'><div style='position:fixed;inset:0;border:14px solid #06f'></div>", baseURL: URL(string: "https://example.com"))
+        case "over": browser.open("https://en.wikipedia.org/wiki/Saturn"); show("web", true); show("keys", true); DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.toggleCenter() }
+        case "scroll": browser.open("https://en.wikipedia.org/wiki/Saturn"); show("web", true); DispatchQueue.main.asyncAfter(deadline: .now() + 7) { var n = 0; _ = Timer.scheduledTimer(withTimeInterval: 1 / 60, repeats: true) { t in MainActor.assumeIsolated { n += 1; self.browser.scroll(V2(0, 0.012), at: V2(0.4, 0.5)); if n % 60 == 0 { print("SCROLL", self.browser.web.scrollView.contentOffset.y, "fps", Int(self.fps)); fflush(stdout) }; if n > 400 { t.invalidate() } } } }
+        case "field": browser.open("https://www.google.com"); show("web", true); _ = NotificationCenter.default.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main) { n in print("KEYBOARD", n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as Any); fflush(stdout) }; DispatchQueue.main.asyncAfter(deadline: .now() + 7) { print("REAL", RealTap(self.browser.web, CGPoint(x: 590, y: 300))); self.browser.web.evaluateJavaScript("document.querySelector('textarea,input[type=text]').getBoundingClientRect().top/innerHeight+0.02") { v, _ in print("box at", v as Any); self.browser.tap(V2(0.5, Float(v as? Double ?? 0.4))) } }; DispatchQueue.main.asyncAfter(deadline: .now() + 9) { self.browser.type("saturn rings"); print("zoom", self.browser.web.scrollView.zoomScale, self.browser.web.scrollView.contentOffset) }
+        case "stream": browser.home = false; show("web", true); browser.web.loadHTMLString("<body style='margin:0;background:#111;color:#fff;font:30px sans-serif'><video id=v src='https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8' autoplay muted playsinline style='width:900px'></video><div id=t></div><script>v.onerror=()=>t.textContent='error '+v.error.code;setInterval(()=>{if(!v.error)t.textContent=v.currentTime.toFixed(1)+' '+v.videoWidth+' MS '+!!window.MediaSource+' MMS '+!!window.ManagedMediaSource+' dpr '+devicePixelRatio+' '+navigator.platform},300);setTimeout(()=>v.webkitEnterFullscreen(),9000)</script>", baseURL: URL(string: "https://example.com"))
+        case "ytube": browser.open("https://m.youtube.com/watch?v=aqz-KE-bpKQ"); show("web", true); DispatchQueue.main.asyncAfter(deadline: .now() + 9) { self.browser.tap(V2(0.35, 0.35)) }
+        case "snapchat": browser.open("https://web.snapchat.com"); show("web", true)
+        case "pluto": browser.open("https://pluto.tv/us/live-tv"); show("web", true); DispatchQueue.main.asyncAfter(deadline: .now() + 20) { self.browser.web.evaluateJavaScript("[...document.querySelectorAll('video')].map(v=>[v.readyState,v.networkState,v.error&&v.error.code,v.currentTime|0,v.videoWidth,v.src.slice(0,60),v.paused].join()).join(' | ')+' tracks '+!!window.ManagedMediaSource+navigator.userAgent.slice(0,30)") { v, _ in self.banner("film", "video", v as? String ?? "none") } }
+        case "tubi": browser.open("https://tubitv.com"); show("web", true)
+        case "twitch": browser.open("https://www.twitch.tv/directory"); show("web", true)
+        case "xbox": browser.open("https://www.xbox.com/play"); show("web", true)
+        case "netflix": browser.open("https://www.netflix.com"); show("web", true)
+        case "hulu": browser.open("https://www.hulu.com"); show("web", true)
         case "direct": browser.home = false; show("web", true); browser.web.loadHTMLString("<meta name=viewport content='width=device-width'><body style='margin:0;background:linear-gradient(120deg,#146,#a36);color:#fff;font:60px sans-serif'><div style='padding:80px'>Straight from the player<br>clear text to read</div><div style='position:fixed;inset:6px;border:4px solid #fff'></div>", baseURL: URL(string: "https://www.twitch.tv"))
         case "homeglow": Theme.all[2].apply(&set); show("home", true)
         case "homedesk": Theme.all[3].apply(&set); show("home", true)

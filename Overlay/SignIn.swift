@@ -41,7 +41,7 @@ final class SignIn: UIView {
 extension Stage {
     /// a page is asking for a password
     func asksToSignIn(_ b: Browser, _ wants: Bool, _ host: String, _ touched: Bool) {
-        if let v = signView { v.note.text = wants ? "Use your own keyboard. Overlay never reads what you type." : "No password box here anymore. If you're signed in, tap Done."; v.host.text = host; return }
+        if let v = signView { v.note.text = wants ? "Use your own keyboard. A login is only kept if you say so." : "No password box here anymore. If you're signed in, tap Done."; v.host.text = host; return }
         guard wants, helloAt == nil, game.part == .off, by["setup"]?.open != true, by["signin"]?.open != true else { return }
         let now = CACurrentMediaTime(); if !touched, now - (signAsked[host] ?? -9999) < 900 { return }
         signAsked[host] = now; askToSignIn(b)
@@ -51,6 +51,18 @@ extension Stage {
         show("keys", false); show("signin", true); by["signin"]?.repaint(set)
     }
     func drawSignIn(_ p: Pen) {
+        // logins you kept for this very site come first: one press and it's filled in
+        if let b = signing, case let all = Vault.users(b.loginHost).prefix(2), !all.isEmpty {
+            p.symbol("key.fill", p.w / 2, 70, 50, p.accent); p.text("Sign in to \(b.address)", p.w / 2, 142, 46, .medium, align: 1, max: p.w - 80)
+            for (i, u) in all.enumerated() {
+                let r = CGRect(x: 90, y: 196 + CGFloat(i) * 108, width: p.w - 290, height: 94)
+                p.button(r, u.isEmpty ? "Fill in my password" : u, on: true, size: 36) { [weak self] in self?.signing = nil; self?.show("signin", false); b.fill(u) }
+                p.button(CGRect(x: r.maxX + 16, y: r.minY, width: 94, height: 94), "", size: 32, symbol: "trash") { [weak self] in self?.show("signin", false); self?.ask("Forget this login?", (u.isEmpty ? "The password" : u) + " on \(b.loginHost) is removed from this phone.", "Forget", "Keep it") { if $0 { Vault.drop(b.loginHost, u) } } }
+            }
+            p.button(CGRect(x: p.w / 2 - 350, y: p.h - 112, width: 336, height: 84), "Use my phone", size: 32) { [weak self] in self?.beginSignIn() }
+            p.button(CGRect(x: p.w / 2 + 14, y: p.h - 112, width: 336, height: 84), "Not now", size: 32) { [weak self] in self?.signing = nil; self?.show("signin", false) }
+            return
+        }
         p.symbol("iphone.and.arrow.forward", p.w / 2, 84, 74, p.accent)
         p.text("Take your phone out to sign in", p.w / 2, 184, 52, .medium, align: 1, max: p.w - 80)
         let h = signing?.address ?? ""; p.text(h.isEmpty ? "Overlay is paused and will wait for you." : "\(h) wants you to sign in. Overlay is paused.", p.w / 2, 252, 33, .regular, p.soft, align: 1, max: p.w - 80)
@@ -59,10 +71,10 @@ extension Stage {
         p.button(CGRect(x: p.w / 2 + 14, y: p.h - 130, width: 336, height: 96), "Not now", size: 36) { [weak self] in self?.signing = nil; self?.show("signin", false) }
     }
     func beginSignIn() {
-        guard signView == nil, let b = signing else { return }; pair.off(browser.deck, browser.now); view.insertSubview(pair, belowSubview: mtk); direct = false
+        guard signView == nil, let b = signing else { return }; QuietKeyboard(false); b.inHand = true; gfx.inStep = false; pair.off(browser.deck, browser.now); view.insertSubview(pair, belowSubview: mtk); direct = false
         by["signin"]?.open = false
         let v = SignIn(frame: view.bounds); signView = v
-        v.host.text = b.address; v.note.text = "Use your own keyboard. Overlay never reads what you type."
+        v.host.text = b.address; v.note.text = "Use your own keyboard. A login is only kept if you say so."
         v.onBack = { [weak b] in guard let b else { return }; if b.web.canGoBack || b.tabs.count > 1 { b.back(); if b.home { b.home = false } } }
         v.onDone = { [weak self] in self?.putBack() }; v.onReady = { [weak self] in self?.endSignIn() }
         view.addSubview(v); v.hold(b.deck); mtk.isPaused = true; mtk.isHidden = true; split = false
@@ -78,8 +90,8 @@ extension Stage {
         } }
     }
     func endSignIn() {
-        guard let v = signView, let b = signing else { return }
-        signTimer?.invalidate(); signTimer = nil; signView = nil; signing = nil
+        guard let v = signView, let b = signing else { return }; b.inHand = false
+        _ = view.endEditing(true); QuietKeyboard(true); signTimer?.invalidate(); signTimer = nil; signView = nil; signing = nil
         b.deck.removeFromSuperview(); seat(b); v.removeFromSuperview()
         mtk.isHidden = false; mtk.isPaused = false; split = true; sheet.isHidden = true; becomeFirstResponder()
         let id = b === claude ? "claude" : "web"; show(id, true); typingTo = id; backAt = CACurrentMediaTime(); redraw("webbar")
