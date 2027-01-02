@@ -19,7 +19,7 @@ extension Stage {
     }
     /// puts something small on the nearest table in front of you, or just below where you look when none is found yet
     func stand(_ p: Panel) {
-        let f = angles(head.forward).yaw + p.home.x, d = direction(f, -0.48)
+        let f = angles(head.forward).yaw + p.home.x, d = direction(f, -0.55)
         let t = camera.walls().filter { !$0.ceiling && abs($0.normal.y) > 0.85 && $0.place.position.y < head.position.y - 0.2 && $0.place.position.y > head.position.y - 0.95 }.compactMap { $0.hit(head.position, d) }.min()
         p.pos = head.position + d * (t.map { min($0, 1.4) } ?? p.dist); if t != nil { p.pos.y += p.h * 0.55 }; p.shownPos = p.pos; p.facing = head.position; p.pinAt = nil
     }
