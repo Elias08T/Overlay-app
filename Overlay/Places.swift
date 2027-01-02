@@ -30,16 +30,16 @@ extension Stage {
             }
             if on { UIColor.white.setStroke(); let b = p.rounded(r.insetBy(dx: 4, dy: 4), 37); b.lineWidth = 7; b.stroke() }
             p.text(q.name, r.minX + 22, r.maxY - 36, 29, .semibold, .white, max: w - 40)
-            p.hits.append(Hit(rect: r, repeats: false) { [weak self] in self?.enter(on ? "" : q.id) })
+            p.hits.append(Hit(rect: r, repeats: false) { [weak self] in self?.visit(on ? "" : q.id) })
         }
         let y = p.h - 124; var x = M
         for (i, q) in Stage.reaches.enumerated() { let w: CGFloat = i == 2 ? 226 : 180; p.button(CGRect(x: x, y: y, width: w, height: 82), q.0, on: set.reach == i, size: 32) { [weak self] in self?.set.reach = i; self?.redraw("places") }; x += w + 12 }
         p.button(CGRect(x: x + 24, y: y, width: 82, height: 82), "", on: set.air, size: 34, symbol: set.air ? "speaker.wave.2.fill" : "speaker.slash.fill") { [weak self] in guard let self else { return }; self.set.air.toggle(); self.breathe(); self.redraw("places") }
-        if world != "" || around { p.button(CGRect(x: p.w - M - 320, y: y, width: 320, height: 82), "Back to my room", on: true, size: 32) { [weak self] in self?.enter(""); self?.setAround(false) } }
+        if world != "" || around { p.button(CGRect(x: p.w - M - 320, y: y, width: 320, height: 82), "Back to my room", on: true, size: 32) { [weak self] in self?.visit(""); self?.setAround(false) } }
         else { p.text("Photos: Poly Haven, NASA", p.w - M, y + 41, 24, .regular, p.soft, align: 2) }
     }
     /// go there, or come home with an empty name
-    func enter(_ id: String) {
+    func visit(_ id: String) {
         guard let q = Stage.worlds.first(where: { $0.id == id }) else { leaving = world != ""; world = ""; breathe(); redraw("places"); tick(.close); return }
         if q.drawn > 0 { arriveIn(q, nil); if q.id == "space", gfx.sky == nil, !skyAsked { skyAsked = true; fetch("8k_stars_milky_way.jpg", 8192) { [weak self] t in self?.gfx.sky = t } }; return }
         guard going == nil else { return }; going = 0; redraw("places"); let g = gfx!, web = q.file.hasPrefix("http")
@@ -72,9 +72,9 @@ extension Stage {
     }
     /// "take me to the snow"
     func travel(_ l: String) -> Bool {
-        if l.contains("back to my room") || l.contains("take me home") || l.contains("leave this place") { guard world != "" || around else { return false }; enter(""); setAround(false); return true }
+        if l.contains("back to my room") || l.contains("take me home") || l.contains("leave this place") { guard world != "" || around else { return false }; visit(""); setAround(false); return true }
         guard ["take me to ", "go to the ", "bring me to "].contains(where: { l.hasPrefix($0) }), let q = Stage.worlds.first(where: { q in q.name.lowercased().split(separator: " ").contains { $0.count > 3 && l.contains($0) } || l.contains(q.id) }) else { return false }
-        enter(q.id); return true
+        visit(q.id); return true
     }
 }
 

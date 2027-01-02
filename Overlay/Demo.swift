@@ -36,7 +36,7 @@ extension Stage {
     private func demoScene(_ s: String) {
         set = Settings(); mode = 0; sky.read(); tunes.read(ask: false)
         note = "Ideas for the desk\nWrite the opening paragraph"
-        if s.hasPrefix("go-") { set.air = false; enter(String(s.dropFirst(3))); return }
+        if s.hasPrefix("go-") { set.air = false; visit(String(s.dropFirst(3))); return }
         switch s {
         case "controls": show("notes", true); toggleCenter()
         case "controls2": gfxFilm(); show("film", true); player.pause(); toggleCenter()
@@ -53,9 +53,9 @@ extension Stage {
         case "deskwidget": show("wlaptop", true); show("wweb", true); redrawAll()
         case "widgetroom": homePage = 3; show("apps", true); redrawAll()
         case "places": show("places", true)
-        case "reach1": set.reach = 0; enter("lake"); show("notes", true)
-        case "reach2": set.reach = 1; enter("milkyway")
-        case "worldweb": enter("summit"); browser.open("https://en.wikipedia.org/wiki/Saturn"); show("web", true)
+        case "reach1": set.reach = 0; visit("lake"); show("notes", true)
+        case "reach2": set.reach = 1; visit("milkyway")
+        case "worldweb": visit("summit"); browser.open("https://en.wikipedia.org/wiki/Saturn"); show("web", true)
         case "two": show("notes", true); show("web", true); show("clock", true); show("music", true); openApp("web")
         case "lamp": show("home", true); set.dimRoom = 7; gfx.dimmer = 0.37; show("lamp0", true); show("lamp1", true)
         case "tools": by["tools"]!.open = true; by["tools"]!.pos = V3(0, 0, -1); by["tools"]!.shownPos = V3(0, 0, -1); by["tools"]!.repaint(set)
