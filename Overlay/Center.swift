@@ -69,7 +69,7 @@ extension Stage {
         }
         var best = direction(f.yaw, clamp(f.pitch, -0.3, 0.3)), least: Float = 1e9
         for i in -9...9 { for j in -4...4 {
-            let x = Float(i) * 0.075, y = clamp(f.pitch, -0.35, 0.35) + Float(j) * 0.08, yaw = f.yaw + x; var cost = abs(x) * 0.5 + abs(y - f.pitch) * 1.9 + max(0, abs(x) + w - 0.56) * 22 + max(0, abs(y - f.pitch) + h - 0.53) * 22
+            let x = Float(i) * 0.075, y = clamp(f.pitch, -0.35, 0.35) + Float(j) * 0.08, yaw = f.yaw + x; var cost = abs(x) * 0.5 + abs(y - f.pitch) * 1.9 + max(0, abs(x) + w - 0.53) * 22 + max(0, abs(y - f.pitch) + h - 0.4) * 22
             for q in o { let ox = min(w, q.2) * 2, a = max(0, min(ox, w + q.2 + 0.02 - abs(wrap(yaw - q.0)))), b = max(0, min(min(h, q.3) * 2, h + q.3 + 0.02 - abs(y - q.1))); cost += a * b / (4 * w * h) * q.4 }
             if cost < least - 1e-4 { least = cost; best = direction(yaw, y) }
         } }
