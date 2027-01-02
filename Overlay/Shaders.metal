@@ -15,6 +15,7 @@ struct Eye {            // one per eye
     float4 place;       // where you watch: which, how much of it shows, yaw of the screen, floor height
     float4 placeInfo;   // distance and width of the screen, 3D video, time
     float4 see;         // contrast, grain smoothing, clarity of windows
+    float4 lens;        // what undoes the lenses: two bends, size of a dot, color fringe
     float4x4 head;      // head rotation in the room
     float4x4 turn;      // how far your head has turned since the camera picture was taken
 };
@@ -183,6 +184,20 @@ static float3 venue(float2 frag, constant Eye& e, float3 left, float3 right, tex
     }
     return max(c + (hash2(frag + fract(e.placeInfo.w) * 61.0) - 0.5) / 255.0, 0.0);   // a hair of noise, too fine to see, so dark fades have no bands
 }
+// The camera as it is. Every dot on the screen is the average of all the camera's dots behind it, which is what keeps it clean and crisp at once
+static float3 plainly(float2 u, float2 ur, float2 ub, constant Eye& e, texture2d<float> room) {
+    constexpr sampler s(filter::linear, address::clamp_to_edge); float2 z = float2(room.get_width(), room.get_height()), dx = dfdx(u), dy = dfdy(u); float n = max(length(dx * z), length(dy * z));
+    int k = e.see.w > 0.5 ? 2 : n > 2.3 ? 3 : 2; float3 c = float3(0.0); bool split = any(abs(ur - ub) * z > 0.3);
+    for (int i = 0; i < k * k; i++) {
+        float2 o = (float2(float(i % k), float(i / k)) + 0.5) / float(k) - 0.5, q = dx * o.x + dy * o.y;
+        c += split ? float3(room.sample(s, ur + q, level(0.0)).r, room.sample(s, u + q, level(0.0)).g, room.sample(s, ub + q, level(0.0)).b) : room.sample(s, u + q, level(0.0)).rgb;
+    }
+    c /= float(k * k); if (e.grade.w < 0.004) { return c; }
+    // a touch of crispness, only on edges that stand clear of the grain
+    const float3 w = float3(0.3, 0.59, 0.11); float3 a = room.sample(s, u + dx, level(0.0)).rgb, b = room.sample(s, u - dx, level(0.0)).rgb, d = room.sample(s, u + dy, level(0.0)).rgb, f = room.sample(s, u - dy, level(0.0)).rgb;
+    float l = dot(c, w), la = dot(a, w), lb = dot(b, w), ld = dot(d, w), lf = dot(f, w), lo = min(l, min(min(la, lb), min(ld, lf))), hi = max(l, max(max(la, lb), max(ld, lf))), noise = clamp(e.who.w, 0.004, 0.09);
+    float more = (l - (la + lb + ld + lf) * 0.25) * e.grade.w * 2.2 * smoothstep(noise * 1.5, noise * 5.0, hi - lo); return saturate(c + clamp(more, lo - l - 0.02, hi - l + 0.02));
+}
 // the camera, cleaned up: grain is averaged away where nothing is going on, and only real edges get sharpened
 static float3 cleaned(float2 u, constant Eye& e, texture2d<float> room) {
     constexpr sampler s(filter::linear, address::clamp_to_edge); const float3 w = float3(0.3, 0.59, 0.11);
@@ -202,20 +217,26 @@ vertex VOut backV(uint i [[vertex_id]], constant Eye& e [[buffer(0)]], texture2d
 }
 fragment float4 backF(VOut in [[stage_in]], constant Eye& e [[buffer(0)]], texture2d<float> room [[texture(0)]], texture2d<float> blur [[texture(1)]], texture2d<float> photo [[texture(2)]], texture2d<float, access::read> real [[texture(4)]], texture2d<float> mem [[texture(5)]], texture2d<float> sky [[texture(8)]]) {
     constexpr sampler s(filter::linear, address::clamp_to_edge);
-    if (e.place.y > 0.997) { float2 v = abs((in.pos.xy - e.vp.xy) / e.vp.zw * 2.0 - 1.0); return float4(venue(in.pos.xy, e, in.g0, in.g1, sky) * (1.0 - e.misc.z * smoothstep(0.85, 1.35, length(v))), 1); }
-    float2 u = camUV(in.pos.xy, e);
-    float3 c = cleaned(u, e, room);
-    float2 f = smoothstep(float2(0), float2(0.09), u) * smoothstep(float2(0), float2(0.09), 1.0 - u);
+    // where this dot ends up once the lens has bent it
+    float2 mid = e.vp.xy + e.vp.zw * 0.5, off = in.pos.xy - mid, t0 = off * e.lens.z; float r2 = dot(t0, t0), bend = 1.0 + e.lens.x * r2 + e.lens.y * r2 * r2; float2 at = mid + off * bend;
+    if (e.who.y > 0.5) {   // the grid for photographing a lens: a line every twelfth of the screen's height, thicker every third, and a cross in the middle
+        float step1 = e.vp.w / 12.0; float2 g = off / step1, n1 = round(g), d1 = abs(g - n1) * step1; float2 wide = select(float2(1.2), float2(2.6), fmod(abs(n1), 3.0) < 0.5); float2 on = 1.0 - smoothstep(wide, wide + 1.0, d1);
+        float ring = 1.0 - smoothstep(1.5, 2.5, abs(length(off) - step1 * 0.5)), cross = max(on.x, on.y); bool main = abs(off.x) < 3.0 || abs(off.y) < 3.0; return float4(main ? float3(1.0, 0.25, 0.2) : float3(max(cross, ring)), 1);
+    }
+    if (e.place.y > 0.997) { float2 v = abs((in.pos.xy - e.vp.xy) / e.vp.zw * 2.0 - 1.0); return float4(venue(at, e, in.g0, in.g1, sky) * (1.0 - e.misc.z * smoothstep(0.85, 1.35, length(v))), 1); }
+    float2 u = camUV(at, e), ur = u, ub = u; if (e.lens.w > 0.0) { ur = camUV(mid + off * bend * (1.0 - e.lens.w * r2), e); ub = camUV(mid + off * bend * (1.0 + e.lens.w * r2), e); }
+    float3 c = e.see.y < 0.02 ? plainly(u, ur, ub, e, room) : cleaned(u, e, room);
+    float2 f = smoothstep(float2(0), float2(0.03), u) * smoothstep(float2(0), float2(0.03), 1.0 - u);
     // past the edge of the camera the light of the room carries on, softly, and never has to be painted in
     float2 o = max(abs(u - 0.5) - 0.44, 0.0), fold = 0.5 + clamp(u - 0.5, -0.44, 0.44);
     float3 far = float3(0.0); for (int i = 0; i < 6; i++) { float t = float(i) * 1.047; far += blur.sample(s, clamp(fold + float2(cos(t), sin(t)) * (0.05 + length(o) * 0.7), 0.03, 0.97)).rgb; }
     far *= exp(-2.6 * length(o)) * 0.72 / 6.0;
-    if (e.depth.w > 0.5) { float4 old = remembered(in.pos.xy, e, mem); far = mix(far, old.rgb * 0.92, old.a); }
+    if (e.depth.w > 0.5) { float4 old = remembered(at, e, mem); far = mix(far, old.rgb * 0.92, old.a); }
     float3 r = tone(mix(far, c, f.x * f.y), e);
     if (e.night.x > 0.005) { r = r * (1.0 + e.night.x * 0.8) * (1.0 - 0.35 * e.night.x) + nightLight(u, e, real) * e.night.x * f.x * f.y; }
-    if (e.misc.y > 0.005) { r = mix(r, tone(around(in.pos.xy, e, photo, 0), e), e.misc.y); }
+    if (e.misc.y > 0.005) { r = mix(r, tone(around(at, e, photo, 0), e), e.misc.y); }
     float2 n = abs((in.pos.xy - e.vp.xy) / e.vp.zw * 2.0 - 1.0);
-    r *= e.misc.w; if (e.place.y > 0.003) { r = mix(r, venue(in.pos.xy, e, in.g0, in.g1, sky), e.place.y); }
+    r *= e.misc.w; if (e.place.y > 0.003) { r = mix(r, venue(at, e, in.g0, in.g1, sky), e.place.y); }
     return float4(r * (1.0 - e.misc.z * smoothstep(0.85, 1.35, length(n))), 1);
 }
 
@@ -233,13 +254,18 @@ vertex VOut quadV(uint i [[vertex_id]], constant Quad& q [[buffer(1)]], texture2
 }
 // undoes what the viewer's lenses do: straight lines come out straight, and the color fringes near the edge close up
 struct Warp { float4 mid; float4 lens; float4 area; };
+// reads between dots without going soft
+static float4 crisp(texture2d<float> t, float2 p, float2 z) {
+    constexpr sampler s(filter::linear, address::clamp_to_edge); float2 c = floor(p - 0.5) + 0.5, f = p - c, w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f), w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f), w = w1 + w2, m = (c + w2 / w) / z, a = (c - 1.0) / z, b = (c + 2.0) / z;
+    float4 o = t.sample(s, float2(m.x, a.y)) * (w.x * w0.y) + t.sample(s, float2(a.x, m.y)) * (w0.x * w.y) + t.sample(s, m) * (w.x * w.y) + t.sample(s, float2(b.x, m.y)) * (w3.x * w.y) + t.sample(s, float2(m.x, b.y)) * (w.x * w3.y);
+    return max(o / (w.x * w0.y + w0.x * w.y + w.x * w.y + w3.x * w.y + w.x * w3.y), 0.0);
+}
 fragment float4 warpF(VOut in [[stage_in]], constant Warp& w [[buffer(0)]], texture2d<float> scene [[texture(0)]]) {
-    constexpr sampler s(filter::linear, address::clamp_to_edge);
-    float2 o = in.pos.xy - w.mid.xy; float2 t = o * w.lens.z; float r = dot(t, t), f = 1.0 + w.lens.x * r + w.lens.y * r * r, c = w.lens.w * r;
-    float2 a = w.mid.zw + o * f * (1.0 - c), b = w.mid.zw + o * f, d = w.mid.zw + o * f * (1.0 + c), z = float2(scene.get_width(), scene.get_height());
-    if (b.x < w.area.x || b.x > w.area.y || b.y < 0.0 || b.y > z.y) { return float4(0, 0, 0, 1); }
-    float3 k = float3(scene.sample(s, a / z).r, scene.sample(s, b / z).g, scene.sample(s, d / z).b);
-    float2 e = smoothstep(0.0, 14.0, min(float2(b.x - w.area.x, b.y), float2(w.area.y - b.x, z.y - b.y))); return float4(k * e.x * e.y, 1);
+    float2 o = in.pos.xy - w.mid.xy; float2 t = o * w.lens.z; float r = dot(t, t), f = (1.0 + w.lens.x * r + w.lens.y * r * r) * w.area.z, c = w.lens.w * r;
+    float2 b = w.mid.zw + o * f, z = float2(scene.get_width(), scene.get_height());
+    if (b.x < w.area.x || b.x > w.area.y || b.y < 0.0 || b.y > z.y) { return float4(0); }
+    float4 k = crisp(scene, b, z); if (c > 0.00002 && k.a > 0.0) { k.r = crisp(scene, w.mid.zw + o * f * (1.0 - c), z).r; k.b = crisp(scene, w.mid.zw + o * f * (1.0 + c), z).b; }
+    return float4(min(k.rgb, 1.0), min(k.a, 1.0));
 }
 static float box(float2 p, float2 b, float r) { float2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
 
@@ -376,6 +402,15 @@ static float4 quadC(VOut in, constant Eye& e, constant Quad& q, texture2d<float>
         return float4(col * a * fade, t);
     }
     if (kind == 4) { float4 t = ui.sample(m, in.uv) * fade; if (q.extra.y > 0.5) { t *= 1.0 - smoothstep(q.extra.z - 0.22, q.extra.z, in.uv.x); } return t; }
+    if (kind == 12) {   // a small living ball of light. Slow color drifts through it, and it swells with your voice
+        float2 u = (in.uv - 0.5) * 3.0; float t = q.extra.w, v = q.extra.y, r = length(u), a = atan2(u.y, u.x);
+        float R = 0.62 * (1.0 + 0.045 * sin(t * 1.35) + 0.2 * v) * (1.0 + (0.012 + 0.05 * v) * sin(3.0 * a + t * 1.9) + (0.008 + 0.035 * v) * sin(5.0 * a - t * 2.6));
+        float2 w = u / R; float z = sqrt(max(0.0, 1.0 - min(1.0, dot(w, w)))); float2 f = w * (1.35 - 0.45 * z); float k = t * (0.35 + 0.5 * v);
+        for (int i = 0; i < 4; i++) { float g = float(i); f += 0.42 * sin(f.yx * (1.5 + g * 0.55) + k * (1.0 + g * 0.3) + float2(g * 1.7, g * 2.3)); }
+        float3 c1 = mix(float3(0.28, 0.55, 1.0), float3(0.78, 0.36, 1.0), 0.5 + 0.5 * sin(f.x * 1.6)), c2 = mix(float3(1.0, 0.42, 0.62), float3(0.36, 0.95, 0.92), 0.5 + 0.5 * sin(f.y * 1.5 + 1.2)); float3 c = mix(c1, c2, 0.5 + 0.5 * sin(f.x + f.y * 1.3 + k)); c = mix(c, q.color.rgb, 0.12);
+        float in1 = smoothstep(1.02, 0.96, r / R), heart = exp(-dot(w, w) * 2.6) * (0.55 + 0.5 * v), rim = pow(1.0 - z, 3.0); c = c * (0.62 + 0.5 * z) + heart + rim * 0.35 * c + 0.5 * pow(saturate(dot(float3(w * float2(1, 1), z), normalize(float3(-0.45, -0.6, 0.66)))), 40.0);
+        float halo = exp(-max(0.0, r - R) * 5.2) * (1.0 - in1) * (0.34 + 0.4 * v) * smoothstep(1.5, 1.05, r); return float4((saturate(c) * in1 * 0.96 + mix(c1, c2, 0.4) * halo) * fade, (in1 * 0.9 + halo * 0.12) * fade);
+    }
     if (kind == 6) {
         float2 c = p - float2(-size.x * 0.5, size.y * 0.5); float d = abs(length(c) - size.x * 0.86);
         float a = (1.0 - smoothstep(0.0012, 0.0024, d)) * fade * 0.9; return float4(float3(a), a);
@@ -395,7 +430,8 @@ static float4 quadC(VOut in, constant Eye& e, constant Quad& q, texture2d<float>
     float rad = min(q.size.z, min(size.x, size.y) * 0.5), d = box(p, size * 0.5, rad); aa = fwidth(d); float a = 1.0 - smoothstep(-2.0 * aa, 0.0, d); if (a < 0.003) { discard_fragment(); }
     // liquid glass: the edge is a curved lens, so it bends the room most right at the rim
     float lip = min(0.05, min(size.x, size.y) * 0.42), t0 = saturate(1.0 + d / lip);
-    float bow = (1.0 - sqrt(max(0.0, 1.0 - t0 * t0))) * q.hoverFix.x, per = aa > 0.0 ? 1.0 / aa : 400.0;
+    // the bend real glass has where its edge curves over (after the refraction in liquid-glass-studio, MIT, Charles Yin)
+    float tilt = asin(min(0.995, t0 * t0)), bow = tan(tilt - asin(sin(tilt) / 1.5)) * 0.95 * q.hoverFix.x, per = aa > 0.0 ? 1.0 / aa : 400.0;
     float2 nn = float2(box(p + float2(0.0005, 0), size * 0.5, rad) - box(p - float2(0.0005, 0), size * 0.5, rad), box(p + float2(0, 0.0005), size * 0.5, rad) - box(p - float2(0, 0.0005), size * 0.5, rad));
     nn = nn / max(length(nn), 1e-5);
     float2 push = -nn * bow * lip * per * 1.7;
@@ -415,6 +451,10 @@ static float4 quadC(VOut in, constant Eye& e, constant Quad& q, texture2d<float>
         if (q.uv.z < 0.001) { g = skyscape(in.uv, size.x / size.y, q.color, q.more.w, q.extra.w, e.see.w > 0.5); }
         else { float2 o = p - q.uv.xy, h = q.uv.zw * 0.5; float sd = box(o, h, 0.029); if (sd < aa * 2.0) { g = mix(g, skyscape(o / q.uv.zw + 0.5, q.uv.z / q.uv.w, q.color, q.more.w, q.extra.w, e.see.w > 0.5), 1.0 - smoothstep(-aa, aa, sd)); } }
     }
+    g *= 1.0 + 0.55 * smoothstep(0.35, 1.0, t0) * q.hoverFix.x;   // the lip gathers light
+    // the color and strength of the light in your room, so a window belongs to it
+    float3 amb = (blur.sample(s, float2(0.25, 0.3)).rgb + blur.sample(s, float2(0.75, 0.3)).rgb + blur.sample(s, float2(0.5, 0.6)).rgb + blur.sample(s, float2(0.5, 0.15)).rgb) * 0.25; float al = max(0.02, dot(amb, float3(0.3, 0.59, 0.11)));
+    float3 room1 = kind < 2 && q.eye.x > 0.5 ? mix(float3(1.0), clamp(amb / al, 0.6, 1.5), 0.16) * mix(0.74, 1.0, smoothstep(0.03, 0.34, al)) : float3(1.0);
     float3 c = g;
     if (kind == 8) {   // a real opening: what you see through it depends on where you stand
         float3 w = at + rd * (0.045 / max(0.05, -rd.z)); float wd = box(float2(w.x, -w.y), size * 0.5 - 0.004, max(0.004, rad - 0.004));
@@ -439,7 +479,7 @@ static float4 quadC(VOut in, constant Eye& e, constant Quad& q, texture2d<float>
         c = mix(tone(v, e), c, smoothstep(0.0, 0.03, max(o.x, o.y)));
     } else if (kind == 1) {
         float2 t = in.uv - 0.5; float sa = size.x / size.y, ca = q.uv.w; if (ca > sa) { t.y *= ca / sa; } else { t.x *= sa / ca; }
-        if (q.look.z > 0.5) { c = float3(0.01); if (abs(t.x) <= 0.5 && abs(t.y) <= 0.5) { float z = q.uv.x; float2 pan = clamp(q.uv.yz, 0.5 / z, 1.0 - 0.5 / z), su = t / z + pan; if (q.more.z != 0.0) { su.y += q.more.z; su.y = su.y > 1.0 ? 2.0 - su.y : abs(su.y); } if (q.bend.y > 1.5) { su.y = (clamp(su.y, 0.002, 0.998) + e.who.x) * 0.5; } else if (q.bend.y > 0.5) { su.x = (clamp(su.x, 0.002, 0.998) + e.who.x) * 0.5; } c = clear1(ui, su, e.see.z, e.see.w > 0.5).rgb; } }
+        if (q.look.z > 0.5) { c = float3(0.01); if (abs(t.x) <= 0.5 && abs(t.y) <= 0.5) { float z = q.uv.x; float2 pan = clamp(q.uv.yz, 0.5 / z, 1.0 - 0.5 / z), su = t / z + pan; if (q.more.z != 0.0) { su.y += q.more.z; su.y = su.y > 1.0 ? 2.0 - su.y : abs(su.y); } if (q.bend.y > 1.5) { su.y = (clamp(su.y, 0.002, 0.998) + e.who.x) * 0.5; } else if (q.bend.y > 0.5) { su.x = (clamp(su.x, 0.002, 0.998) + e.who.x) * 0.5; } c = clear1(ui, su, e.see.z, e.see.w > 0.5).rgb * mix(room1, float3(1.0), 0.35); } }
     } else if (q.look.z > 0.5) {
         if (q.extra.y > 0.01) { float hd = box(p - q.hover.xy, q.hover.zw * 0.5, min(q.hover.z, q.hover.w) * 0.42); c += (1.0 - smoothstep(-0.002, 0.001, hd)) * 0.13 * q.extra.y; }
         // the button you just pressed: it lights, and fades on its own
@@ -452,12 +492,12 @@ static float4 quadC(VOut in, constant Eye& e, constant Quad& q, texture2d<float>
         }
         float2 tu = in.uv;
         if (q.hoverFix.z > 0.01) { float pd = box(p - q.hit.xy, q.hit.zw * 0.5, min(q.hit.z, q.hit.w) * 0.34); if (pd < 0.001) { tu = ((p - q.hit.xy) * (1.0 + 0.07 * q.hoverFix.z) + q.hit.xy) / size + 0.5; } }   // what you press gives a little
-        float4 t = clear1(ui, tu, e.see.z, e.see.w > 0.5) * (1.0 - q.more.y); c = c * (1.0 - t.a) + t.rgb;
+        float4 t = clear1(ui, tu, e.see.z, e.see.w > 0.5) * (1.0 - q.more.y); c = c * (1.0 - t.a) + t.rgb * room1;
     }
-    float2 up = nn, ld = normalize(float2(-0.5, -1.0)); float rim = smoothstep(-0.0016, -0.0004, d + aa * 1.6); float sp = pow(max(dot(up, ld), 0.0), 2.0) + 0.55 * pow(max(dot(up, -ld), 0.0), 3.0);
+    float2 up = nn, ld = normalize(float2(-0.5, -1.0)); float rim = smoothstep(-0.0019, -0.0005, d + aa * 1.6); float sp = pow(max(dot(up, ld), 0.0), 2.0) + 0.55 * pow(max(dot(up, -ld), 0.0), 3.0);
     float glow = smoothstep(-0.011, 0.0, d) * (1.0 - rim);
     float3 hue1 = float3(1.0); if (kind < 2 && q.more.x == 0.0 && q.eye.w > 0.01) { float w1 = saturate(in.uv.x * 0.7 + in.uv.y * 0.5); hue1 = mix(float3(0.42, 0.62, 1.0), float3(0.86, 0.50, 1.0), w1); c += hue1 * (exp(d * 95.0) * 0.55 + exp(d * 22.0) * 0.16) * q.eye.w; }
-    c += hue1 * (rim * (0.16 + 0.62 * sp) * 0.72 + glow * (0.008 + 0.11 * sp)) * (kind == 8 ? 0.9 : q.extra.x) + q.look.y * 0.02;
+    c += hue1 * mix(float3(1.0), clamp(amb / al, 0.6, 1.5), 0.4) * (rim * (0.2 + 0.72 * sp) * 0.72 + glow * (0.012 + 0.13 * sp)) * (kind == 8 ? 0.9 : q.extra.x) + q.look.y * 0.02;
     return float4(c * a * fade, a * fade);
 }
 

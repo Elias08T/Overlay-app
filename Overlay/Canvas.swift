@@ -80,6 +80,13 @@ final class Pen {
     /// A sheet lying on the window, to group things. No outline: a touch more light at the top than the bottom is enough to lift it
     func card(_ r: CGRect, _ k: CGFloat, _ strong: CGFloat = 1) { let p = rounded(r, k), col = Palette.at(s.buttonColor); c.saveGState(); p.addClip(); fade(r, col.ui(0.15 * strong), col.ui(0.075 * strong)); c.restoreGState() }
 
+    /// A button made of light: clear in the middle, with color gathering at its edge the way a hologram shifts
+    func holo(_ r: CGRect, _ a: RGB, _ turn: CGFloat) {
+        let p = UIBezierPath(ovalIn: r), k = { (q: CGFloat) -> UIColor in let h = (turn + q) * 2 * .pi; return UIColor(red: 0.72 + 0.28 * cos(h), green: 0.76 + 0.22 * cos(h - 2.1), blue: 0.86 + 0.14 * cos(h - 4.2), alpha: 1) }
+        c.saveGState(); p.addClip(); fade(r, a.ui(0.34), k(0.3).withAlphaComponent(0.1))
+        if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [a.ui(0).cgColor, a.ui(0.06).cgColor, k(0.12).withAlphaComponent(0.55).cgColor] as CFArray, locations: [0, 0.62, 1]) { let o = CGPoint(x: r.midX, y: r.midY); c.drawRadialGradient(g, startCenter: o, startRadius: 0, endCenter: o, endRadius: r.width / 2, options: []) }
+        c.restoreGState(); k(0).withAlphaComponent(0.85).setStroke(); let o = UIBezierPath(ovalIn: r.insetBy(dx: 1.5, dy: 1.5)); o.lineWidth = 3; o.stroke(); k(0.4).withAlphaComponent(0.35).setStroke(); let i = UIBezierPath(ovalIn: r.insetBy(dx: 9, dy: 9)); i.lineWidth = 1.5; i.stroke()
+    }
     /// a round app icon, lit from above
     func orb(_ r: CGRect, _ a: RGB, _ b: RGB) {
         let p = UIBezierPath(ovalIn: r.insetBy(dx: 1, dy: 1))

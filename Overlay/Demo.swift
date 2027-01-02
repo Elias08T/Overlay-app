@@ -41,6 +41,24 @@ extension Stage {
         case "web": browser.open("https://en.wikipedia.org/wiki/Saturn"); show("web", true)
         case "home", "unfold1", "unfold2": show("home", true)
         case "hello1", "hello2": break
+        case "school": mode = 1; show("home", true)
+        case "gaming": mode = 2; show("home", true)
+        case "dimhome": set.font = 2; set.textColor = 9; show("home", true)
+        case "apps": homePage = 0; show("apps", true)
+        case "icons": homePage = 4; show("apps", true)
+        case "iconclear": set.iconStyle = 2; homePage = 0; show("apps", true)
+        case "widgets": for w in ["wclock", "wweather", "wnext", "wmusic", "wpower"] { show(w, true) }; by["wweather"]!.w = 0.36; by["wclock"]!.w = 0.26; by["wclock"]!.h = 0.26; redrawAll()
+        case "two": show("notes", true); show("web", true); show("clock", true); show("music", true); openApp("web")
+        case "orb": show("notes", true); captions = true; orbLevel = 0.6
+        case "gears": show("fit", true)
+        case "gears1": show("fit", true); _ = Timer.scheduledTimer(withTimeInterval: 1 / 60, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.by["fit"]!.openedAt = CACurrentMediaTime() - 0.3; self?.by["fit"]!.stale = true } }
+        case "glass": show("fit", true); page = 1
+        case "picture": show("fit", true); page = 2
+        case "streams": watchTab = 1; show("watch", true)
+        case "grid": gridSince = CACurrentMediaTime()
+        case "pill": show("home", true)
+        case "tap": browser.home = false; show("web", true); browser.web.loadHTMLString("<meta name=viewport content='width=device-width'><body style='margin:0;background:#163;color:#fff;font:40px sans-serif' onclick=\"n++;d.textContent='clicks '+n+' real '+event.isTrusted+' active '+(navigator.userActivation?navigator.userActivation.isActive:'?')\"><div id=d style='padding:60px'>no click yet</div><script>n=0</script>", baseURL: URL(string: "https://www.xbox.com/play")); DispatchQueue.main.asyncAfter(deadline: .now() + 4) { print("live", self.browser.live, "direct", self.direct); print("RealTap", RealTap(self.browser.web, CGPoint(x: 500, y: 300))) }; DispatchQueue.main.asyncAfter(deadline: .now() + 6) { self.browser.web.evaluateJavaScript("d.textContent") { v, _ in print("TAP RESULT", v as Any); fflush(stdout) } }
+        case "direct": browser.home = false; show("web", true); browser.web.loadHTMLString("<meta name=viewport content='width=device-width'><body style='margin:0;background:linear-gradient(120deg,#146,#a36);color:#fff;font:60px sans-serif'><div style='padding:80px'>Straight from the player<br>clear text to read</div><div style='position:fixed;inset:6px;border:4px solid #fff'></div>", baseURL: URL(string: "https://www.twitch.tv"))
         case "homeglow": Theme.all[2].apply(&set); show("home", true)
         case "homedesk": Theme.all[3].apply(&set); show("home", true)
         case "weather": show("weather", true)
@@ -48,10 +66,10 @@ extension Stage {
         case "sunny": setenv("OVERLAY_SKY", "1", 1); show("weather", true)
         case "music": show("music", true)
         case "watch": show("watch", true)
-        case "films": watchTab = 1; show("watch", true)
-        case "themes": page = 0; show("fit", true)
-        case "store": homePage = 2; show("home", true)
-        case "mine": homePage = 1; myApps = Array(WebApp.all.prefix(7)); show("home", true)
+        case "films": watchTab = 2; show("watch", true)
+        case "themes": show("fit", true); page = 0
+        case "store": homePage = 2; show("apps", true)
+        case "mine": homePage = 1; myApps = Array(WebApp.all.prefix(7)); show("apps", true)
         case "noisy": by["home"]!.open = false; set.steady = true
         case "noisyoff": by["home"]!.open = false; set.steady = false
         case "gfn": browser.open("https://play.geforcenow.com"); show("web", true)
@@ -96,6 +114,7 @@ extension Stage {
         func on(_ p: Panel, _ x: Float, _ y: Float) -> V3 { let k = p.id == "center" ? Float(1) : p.scale * set.windowSize / 10; return simd_normalize(M4(at: p.pos, facing: p.facing).move(V3(x * p.w * k, y * p.h * k, 0))) }
         switch s {
         case "controls", "controls2": return (on(by["center"]!, 0.13, 0.08), false, false)
+        case "orb", "streams": return nil
         case "palm": return (simd_normalize(V3(0.12, -0.12, -1)), false, true)
         case "windows": return (simd_normalize(M4(at: by["notes"]!.pos, facing: by["notes"]!.facing).move(V3(0, -by["notes"]!.h * set.windowSize / 20 - 0.043, 0))), false, false)
         case "keys": return (on(by["keys"]!, 0.1, 0.1), false, false)

@@ -15,17 +15,23 @@ struct WindowState: Codable {
 
 struct Settings: Codable {
     // look
-    var textSize: Float = 12, windowSize: Float = 14, glassDark: Float = 5, glassBlur: Float = 9, round: Float = 7, rim: Float = 5, bend: Float = 7, shadow: Float = 5
+    var textSize: Float = 12, windowSize: Float = 14, glassDark: Float = 3, glassBlur: Float = 4, round: Float = 8, rim: Float = 6, bend: Float = 9, shadow: Float = 5
     // colors, each on its own
     var glassColor = 0, buttonColor = 0, pointerColor = 0, textColor = 0, accentColor = 6
     // shapes
     var buttonShape = 0, buttonFill = 0, font = 0, pointerStyle = 0, pointerSize: Float = 9
     // room
-    var bright: Float = 10, warm: Float = 5, color: Float = 10, sharp: Float = 4
+    var bright: Float = 10, warm: Float = 5, color: Float = 10, sharp: Float = 2
     // the picture: how much grain is smoothed away, how clear words on windows are, and contrast
-    var grain: Float = 6, crisp: Float = 5, contrast: Float = 10
+    var grain: Float = 0, crisp: Float = 6, contrast: Float = 10
     // learns how grainy your camera is, and keeps the picture in step with your head
-    var learn = true, catchUp = true, seenGrain: Float = 0.03, steady = true, hdr = false, smooth = true, edge = 0
+    var learn = true, catchUp = true, seenGrain: Float = 0.03, steady = false, hdr = false, smooth = true, edge = 0
+    // how the room looks: 0 natural, 1 sharp, 2 smooth. cameraOff: how far the camera is from your eyes, 10 is worked out from your phone
+    var picture = 0, cameraOff: Float = 10, blend = true
+    // the cards beside your window, video shown straight from its player, the ball of light and its voice
+    var sides = true, direct = true, orb = true, voiceAt = 0, answers = true
+    // icons
+    var iconStyle = 0, iconShape = 1, iconTint = 6, iconBig = false, iconNames = true
     // where you watch
     var place = 0
     // the slim bar beside your window
@@ -35,7 +41,7 @@ struct Settings: Codable {
     // your viewer's lenses
     var lensFix: Float = 4, fringe: Float = 2
     // comfort
-    var eyeGap: Float = 3, roomSize: Float = 12.5, dockHeight: Float = 5, edgeFade: Float = 3
+    var eyeGap: Float = 3, roomSize: Float = 12.5, dockHeight: Float = 5, edgeFade: Float = 1
     // hands
     var aim = 0, dotSpeed: Float = 5, easyPinch: Float = 5, outline = false, flips = 2, holdStill = false
     var shortcuts = false, flipBack = false, airZoom = false
@@ -61,6 +67,9 @@ struct Settings: Codable {
         if old["grain"] == nil, s.glassBlur == 7 { s.glassBlur = plain.glassBlur; s.bend = max(s.bend, plain.bend) }   // clear glass instead of frosted
         if old["grain"] == nil { s.sharp = min(s.sharp, plain.sharp) }   // the old sharpening made grain worse
         if old["edge"] == nil, s.glassColor == 0, s.glassDark == 4, s.glassBlur == 8 { s.glassDark = 5; s.glassBlur = 9; s.bend = 7; s.rim = min(s.rim, plain.rim) }   // the smoky glass from your pictures
+        if old["picture"] == nil {   // the plain camera and clear glass. Your text, sizes, hands and colors for words stay
+            s.steady = false; s.grain = 0; s.sharp = plain.sharp; s.contrast = 10; s.bright = 10; s.color = 10; s.warm = 5; s.glassColor = 0; s.edge = 0; s.glassDark = plain.glassDark; s.glassBlur = plain.glassBlur; s.bend = plain.bend; s.rim = plain.rim; s.round = plain.round; s.edgeFade = min(s.edgeFade, 1); s.dock = 2
+        }
         if s.lens > 1 { s.lens = 0 }
         return s
     }
@@ -80,6 +89,7 @@ struct Theme {
     let name: String, glass: Int, button: Int, pointer: Int, text: Int, accent: Int, dark: Float, fill: Int, shape: Int, blur: Float, bend: Float
     var edge = 0
     static let all = [
+        Theme(name: "Clear", glass: 0, button: 0, pointer: 0, text: 0, accent: 6, dark: 3, fill: 0, shape: 0, blur: 4, bend: 9),
         Theme(name: "Smoke", glass: 0, button: 0, pointer: 0, text: 0, accent: 6, dark: 5, fill: 0, shape: 0, blur: 9, bend: 7),
         Theme(name: "Storm", glass: 1, button: 0, pointer: 0, text: 0, accent: 6, dark: 4, fill: 0, shape: 0, blur: 9, bend: 5),
         Theme(name: "Glow", glass: 9, button: 0, pointer: 6, text: 0, accent: 9, dark: 4, fill: 0, shape: 0, blur: 7, bend: 8, edge: 1),

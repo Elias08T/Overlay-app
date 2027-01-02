@@ -2,7 +2,7 @@ import MetalKit
 import MetalPerformanceShaders
 import simd
 
-struct EyeU { var vp = V4(0, 0, 1, 1), tanv = V4(1, 1, 1, 0), grade = V4(1, 0, 1, 0.5), cam = V4(0.5, 0.5, 0.5, 0.5), misc = V4(1, 0, 0, 0), pano = V4(6.28, 3.14, 1, 0), depth = V4(0, 0.85, 0.14, 0), mem = V4(0, 0, 0, 2.5), night = V4(0, 0, -1.4, 0), who = V4(0, 0, 0, 0), place = V4(0, 0, 0, -1), placeInfo = V4(2.6, 3, 0, 0), see = V4(1, 0.6, 0.5, 0), head = matrix_identity_float4x4, turn = matrix_identity_float4x4 }
+struct EyeU { var vp = V4(0, 0, 1, 1), tanv = V4(1, 1, 1, 0), grade = V4(1, 0, 1, 0.5), cam = V4(0.5, 0.5, 0.5, 0.5), misc = V4(1, 0, 0, 0), pano = V4(6.28, 3.14, 1, 0), depth = V4(0, 0.85, 0.14, 0), mem = V4(0, 0, 0, 2.5), night = V4(0, 0, -1.4, 0), who = V4(0, 0, 0, 0), place = V4(0, 0, 0, -1), placeInfo = V4(2.6, 3, 0, 0), see = V4(1, 0.6, 0.5, 0), lens = V4(0, 0, 0, 0), head = matrix_identity_float4x4, turn = matrix_identity_float4x4 }
 struct QuadU { var mvp = matrix_identity_float4x4, size = V4(1, 1, 0, 0), look = V4(1, 0, 0, 0.5), tint = V4(1, 1, 1, 0.5), hover = V4(0, 0, 0, 0), uv = V4(1, 0.5, 0.5, 1), extra = V4(1, 0, 0, 0), color = V4(1, 1, 1, 0), hoverFix = V4(0.6, 0, 0, 0), hit = V4(0, 0, 0, 0), hitColor = V4(1, 1, 1, 0), eye = V4(0, 0, 1, 0), more = V4(0, 0, 0, 0.1), bend = V4(0, 0, 0, 1) }
 struct WarpU { var mid = V4(0, 0, 0, 0), lens = V4(0, 0, 0, 0), area = V4(0, 0, 0, 0) }
 struct MemU { var unhead = matrix_identity_float4x4, cam = V4(0, 0, 0, 0), mem = V4(0, 0, 0, 2.5), more = V4(1, 0, 1, 0) }
@@ -38,6 +38,8 @@ final class Renderer {
     var photo: MTLTexture?, photoMix: Float = 0, photoInfo = V4(6.28, 3.14, 1, 0), night: Float = 0, nightReach: Float = 0, floorY: Float = -1.4, pictureOn: Float = 0, roomLevel: Float = 1
     /// set this to get one picture of what you see, windows and all
     var wantView: ((CGImage?) -> Void)?
+    /// a plain grid with nothing corrected, to photograph through each lens
+    var testGrid = false
 
     @MainActor init?(view: MTKView) {
         guard let d = MTLCreateSystemDefaultDevice(), let q = d.makeCommandQueue(), let lib = d.makeDefaultLibrary() else { return nil }
@@ -55,7 +57,7 @@ final class Renderer {
             }
             return try? d.makeRenderPipelineState(descriptor: p)
         }
-        guard let a = pipe("fullV", "rgbF", blend: false, depth: false), let b = pipe("backV", "backF", blend: false), let c = pipe("quadV", "quadF", blend: true), let m = pipe("fullV", "memF", blend: true, depth: false), let k = pipe("meshV", "meshF", blend: true), let wp = pipe("fullV", "warpF", blend: false), let st = pipe("fullV", "steadyF", blend: false, depth: false, format: .rgba16Float) else { return nil }
+        guard let a = pipe("fullV", "rgbF", blend: false, depth: false), let b = pipe("backV", "backF", blend: false), let c = pipe("quadV", "quadF", blend: true), let m = pipe("fullV", "memF", blend: true, depth: false), let k = pipe("meshV", "meshF", blend: true), let wp = pipe("fullV", "warpF", blend: true), let st = pipe("fullV", "steadyF", blend: false, depth: false, format: .rgba16Float) else { return nil }
         rgb = a; back = b; quad = c; learn = m; mesh = k; warp = wp; calm = st
         let no = MTLDepthStencilDescriptor(); no.depthCompareFunction = .always; no.isDepthWriteEnabled = false
         let yes = MTLDepthStencilDescriptor(); yes.depthCompareFunction = .less; yes.isDepthWriteEnabled = true
@@ -110,8 +112,7 @@ final class Renderer {
         guard s.time != lastTime, let ty = plane(s.pixels, 0, deep ? .r16Unorm : .r8Unorm), let tc = plane(s.pixels, 1, deep ? .rg16Unorm : .rg8Unorm), let y = CVMetalTextureGetTexture(ty), let c = CVMetalTextureGetTexture(tc) else { return }
         lastTime = s.time
         if raw == nil || raw!.width != y.width || raw!.height != y.height {
-            raw = target(y.width, y.height, [.renderTarget, .shaderRead]); pastHead = nil
-            past = (0..<2).compactMap { _ in target(y.width, y.height, [.renderTarget, .shaderRead], mips: true, format: .rgba16Float) }
+            raw = target(y.width, y.height, [.renderTarget, .shaderRead], mips: true); pastHead = nil; past = []
             small = target(320, max(8, 320 * y.height / y.width), [.renderTarget, .shaderRead])
             blurred = target(320, max(8, 320 * y.height / y.width), [.shaderWrite, .shaderRead])
         }
@@ -123,8 +124,10 @@ final class Renderer {
             var full = V4([kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange].contains(kind) ? 0 : 1, deep ? 1 : 0, 0, 0); e.setFragmentBytes(&full, length: MemoryLayout<V4>.stride, index: 0)
             e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3); e.endEncoding()
         }
-        // each picture is lined up with the last one by how your head turned, then blended in
-        if past.count == 2, let raw {
+        // plain: exactly what the camera saw. Otherwise each picture is lined up with the last one by how your head turned, then blended in
+        if !steady { room = raw; pastHead = nil; past = [] }
+        else if past.isEmpty { past = (0..<2).compactMap { _ in target(y.width, y.height, [.renderTarget, .shaderRead], mips: true, format: .rgba16Float) } }
+        if steady, past.count == 2, let raw {
             let old = past[pastAt]; pastAt = 1 - pastAt; let p = MTLRenderPassDescriptor(); p.colorAttachments[0].texture = past[pastAt]; p.colorAttachments[0].loadAction = .dontCare; p.colorAttachments[0].storeAction = .store
             if let e = cb.makeRenderCommandEncoder(descriptor: p) {
                 let same = steady && !light && pastHead != nil && abs(pastLens.x - s.lens.x) + abs(pastLens.z - s.lens.z) < 0.02
@@ -182,22 +185,23 @@ final class Renderer {
         guard let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable, let room, let blurred else { cb.commit(); return }
         pass.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 1)
         let W = Float(view.drawableSize.width), H = Float(view.drawableSize.height), px = Float(view.contentScaleFactor)
-        if split, s.lensFix > 0.05 || s.fringe > 0.05 {
-            // draw a little more than you can see, then bend it to cancel out the lenses
-            let k1 = s.lensFix * 0.034, k2 = s.lensFix * 0.03, th = Renderer.halfView(s, true), r = th * max(1, W / 2 / H), g = min(1.35, 1 + k1 * r * r + k2 * r * r * r * r), sw = Int(W * g) / 2 * 2, sh = Int(H * g)
+        if split {
+            // The room goes straight to the screen in one step, already bent to cancel out the lenses, so it's never resampled twice. Windows are drawn a little finer than the screen first, then bent the same way
+            let k1 = testGrid ? 0 : s.lensFix * 0.034, k2 = testGrid ? 0 : s.lensFix * 0.03, th = Renderer.halfView(s, true), r = th * max(1, W / 2 / H), g = min(1.35, 1 + k1 * r * r + k2 * r * r * r * r), fine: Float = light ? 1 : 1.2, sw = Int(W * g * fine) / 2 * 2, sh = Int(H * g * fine)
             if scene == nil || scene!.width != sw || scene!.height != sh {
                 scene = target(sw, sh, [.renderTarget, .shaderRead])
                 let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: sw, height: sh, mipmapped: false); d.usage = .renderTarget; d.storageMode = .private; sceneDeep = device.makeTexture(descriptor: d)
             }
-            let p = MTLRenderPassDescriptor(); p.colorAttachments[0].texture = scene; p.colorAttachments[0].loadAction = .clear; p.colorAttachments[0].storeAction = .store; p.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 1)
+            let p = MTLRenderPassDescriptor(); p.colorAttachments[0].texture = scene; p.colorAttachments[0].loadAction = .clear; p.colorAttachments[0].storeAction = .store; p.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 0)
             p.depthAttachment.texture = sceneDeep; p.depthAttachment.loadAction = .clear; p.depthAttachment.storeAction = .dontCare; p.depthAttachment.clearDepth = 1
             guard let scene, let e = cb.makeRenderCommandEncoder(descriptor: p) else { cb.commit(); return }
-            eyes(e, Float(sw), Float(sh), px * g, true, shot, quads, s, flipped, room, blurred, g); e.endEncoding()
+            if !testGrid { eyes(e, Float(sw), Float(sh), px * g * fine, true, shot, quads, s, flipped, room, blurred, g, .windows) }; e.endEncoding()
             guard let f = cb.makeRenderCommandEncoder(descriptor: pass) else { cb.commit(); return }
-            f.setRenderPipelineState(warp); f.setDepthStencilState(flat); f.setFragmentTexture(scene, index: 0)
+            eyes(f, W, H, px, true, shot, [], s, flipped, room, blurred, 1, .room)
+            f.setRenderPipelineState(warp); f.setDepthStencilState(flat); f.setFragmentTexture(scene, index: 0); f.setViewport(MTLViewport(originX: 0, originY: 0, width: Double(W), height: Double(H), znear: 0, zfar: 1))
             for k in [Float(-1), 1] {
                 let shift = Renderer.shift(s, k, px), x = k > 0 ? W / 2 : 0, sx = k > 0 ? Float(sw) / 2 : 0
-                var u = WarpU(); u.mid = V4(x + shift + W / 4, H / 2, sx + shift * g + Float(sw) / 4, Float(sh) / 2); u.lens = V4(k1, k2, th / (H / 2), s.fringe * 0.0035); u.area = V4(sx, sx + Float(sw) / 2, 0, 0)
+                var u = WarpU(); u.mid = V4(x + shift + W / 4, H / 2, sx + shift * g * fine + Float(sw) / 4, Float(sh) / 2); u.lens = V4(k1, k2, th / (H / 2), testGrid ? 0 : s.fringe * 0.0035); u.area = V4(sx, sx + Float(sw) / 2, fine, 0)
                 f.setScissorRect(MTLScissorRect(x: Int(x), y: 0, width: Int(W / 2), height: Int(H)))
                 f.setFragmentBytes(&u, length: MemoryLayout<WarpU>.stride, index: 0); f.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             }
@@ -213,7 +217,8 @@ final class Renderer {
 
     static func halfView(_ s: Settings, _ split: Bool) -> Float { tanf((split ? 78 : 62) * .pi / 360) / (s.roomSize / 10) }
     static func shift(_ s: Settings, _ k: Float, _ px: Float) -> Float { -k * (14 - (s.eyeGap - 3) * 4) * px }
-    private func eyes(_ e: MTLRenderCommandEncoder, _ W: Float, _ H: Float, _ px: Float, _ split: Bool, _ shot: Shot, _ quads: [Quad], _ s: Settings, _ flipped: Bool, _ room: MTLTexture, _ blurred: MTLTexture, _ grow: Float = 1) {
+    private enum What { case all, room, windows }
+    private func eyes(_ e: MTLRenderCommandEncoder, _ W: Float, _ H: Float, _ px: Float, _ split: Bool, _ shot: Shot, _ quads: [Quad], _ s: Settings, _ flipped: Bool, _ room: MTLTexture, _ blurred: MTLTexture, _ grow: Float = 1, _ what: What = .all) {
         let head = shot.head * turn
         for k in (split ? [Float(-1), 1] : [0]) {
             let w = split ? W / 2 : W, x = k > 0 ? w : 0, shift = split ? Renderer.shift(s, k, px) : 0
@@ -226,6 +231,7 @@ final class Renderer {
             u.misc = V4(flipped ? -1 : 1, photoMix, split ? s.edgeFade * 0.2 : 0, pictureOn)
             u.pano = photoInfo
             u.head = head; u.turn = turn; u.who.w = grain; u.who.x = k > 0 ? 1 : 0; u.who.z = sky != nil ? 1 : 0; u.place = place; u.placeInfo = placeInfo; u.see = V4(s.contrast / 10, s.grain / 10, s.crisp / 10, light ? 1 : 0)
+            u.lens = what == .room ? V4(testGrid ? 0 : s.lensFix * 0.034, testGrid ? 0 : s.lensFix * 0.03, th / (H / 2), testGrid ? 0 : s.fringe * 0.0035) : V4(0, 0, 0, 0); u.who.y = testGrid && what == .room ? 1 : 0
             let solid = real != nil && s.solid && photoMix < 0.5 && !shot.wide
             u.depth.x = solid ? 1 : 0; u.night = V4(real != nil && !shot.wide && photoMix < 0.5 ? night : 0, nightReach, floorY, 0); u.depth.w = s.fill && memory != nil ? 1 : 0; u.mem = V4(memAt.x, memAt.y, memAt.z, memFar)
             e.setScissorRect(MTLScissorRect(x: Int(x), y: 0, width: max(1, min(Int(w), Int(W) - Int(x))), height: Int(H)))
@@ -235,7 +241,7 @@ final class Renderer {
             e.setVertexBytes(&u, length: MemoryLayout<EyeU>.stride, index: 0); e.setVertexTexture(placeTex ?? blank, index: 3)
             e.setFragmentTexture(room, index: 0); e.setFragmentTexture(blurred, index: 1); e.setFragmentTexture(photo ?? blank, index: 2); e.setFragmentTexture(real ?? noDepth, index: 4); e.setFragmentTexture(memory ?? blank, index: 5)
             e.setFragmentTexture(planet ?? blank, index: 6); e.setFragmentTexture(ring ?? blank, index: 7); e.setFragmentTexture(sky ?? blank, index: 8)
-            e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+            if what != .windows { e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3) }; if what == .room { continue }
             // depth is not needed: windows are drawn far to near
             let proj = M4(V4(1 / tw, 0, 0, 0), V4(0, 1 / th, 0, 0), V4(0, 0, 0, -1), V4(0, 0, 0.05, 0))
             let near = M4(V4(1 / tw, 0, 0, 0), V4(0, 1 / th, 0, 0), V4(0, 0, -1.0017, -1), V4(0, 0, -0.050083, 0))   // 5 cm to 30 m

@@ -93,7 +93,7 @@ extension Stage {
     /// the sky behind the weather window and the one on your home screen
     func dressSky() {
         let k = Sky.look(sky.code, sky.bright).2, has = sky.temp != nil
-        for id in ["weather", "home"] { by[id]?.sky = id == "home" && homePage != 0 ? nil : has ? k : V4(0.35, 0, 0, 0); by[id]?.skyDay = has ? sky.light : { let h = Calendar.current.component(.hour, from: Date()); return h > 7 && h < 17 ? 1 : h > 5 && h < 20 ? 0.5 : 0 }() }
+        for id in ["weather", "cweather", "wweather"] { by[id]?.sky = has ? k : V4(0.35, 0, 0, 0); by[id]?.skyDay = has ? sky.light : { let h = Calendar.current.component(.hour, from: Date()); return h > 7 && h < 17 ? 1 : h > 5 && h < 20 ? 0.5 : 0 }() }
     }
     func deg(_ t: Double) -> String { "\(Int(t.rounded()))°" }
     private func drawWeather(_ p: Pen) {

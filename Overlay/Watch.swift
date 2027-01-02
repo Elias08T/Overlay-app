@@ -90,21 +90,27 @@ extension Stage {
         let c = Stage.reels[max(0, Show.films.firstIndex(of: s) ?? 0) % Stage.reels.count]; p.glowCard(r, k, RGB(hex: c.0), RGB(hex: c.1))
         p.words(s.name, r.minX + 20, r.minY + 22, 27, r.width - 40, 4, .bold, .white); p.text(s.year, r.minX + 20, r.maxY - 30, 23, .medium, UIColor(white: 1, alpha: 0.75))
     }
+    static let streams: [(String, String, UInt32, UInt32, Bool)] = [("YouTube", "https://m.youtube.com", 0xff3d3d, 0xa31212, true), ("Twitch", "https://www.twitch.tv", 0xb79bff, 0x6b3fd6, true), ("Xbox games", "https://www.xbox.com/play", 0x63c76a, 0x15683a, true), ("GeForce NOW", "https://play.geforcenow.com", 0x9bd63c, 0x2f6b1f, true), ("Pluto TV", "https://pluto.tv", 0xffe45c, 0x6a4be0, false), ("Tubi", "https://tubitv.com", 0xb06bff, 0x3b1d8f, false), ("Netflix", "https://www.netflix.com", 0xe50914, 0x7a050b, false), ("Hulu", "https://www.hulu.com", 0x1ce783, 0x0a7a45, false), ("Disney+", "https://www.disneyplus.com", 0x1b3a8f, 0x0a1440, false), ("Prime Video", "https://www.primevideo.com", 0x3fb7ff, 0x0f4f8f, false)]
+    private func drawStreams(_ p: Pen) {
+        let M: CGFloat = 60, g: CGFloat = 26, w = (p.w - M * 2 - g * 4) / 5, h = (p.h - 300) / 2, again: () -> Void = { [weak self] in self?.redraw("watch") }
+        for (i, q) in Stage.streams.enumerated() {
+            let r = CGRect(x: M + CGFloat(i % 5) * (w + g), y: 150 + CGFloat(i / 5) * (h + g), width: w, height: h), d: CGFloat = 116; p.card(r, 50); p.site(CGRect(x: r.midX - d / 2, y: r.minY + 42, width: d, height: d), q.0, q.1, q.2, q.3, again); p.text(q.0, r.midX, r.minY + 204, 34, .semibold, align: 1, max: w - 24)
+            p.hits.append(Hit(rect: r, repeats: false) { [weak self] in self?.browser.open(q.1); self?.openApp("web"); self?.typingTo = "web" })
+        }
+        p.text("The bottom row is new here. If one asks for its app, that service doesn't allow phones in a browser.", p.w / 2, p.h - 64, 29, .regular, p.soft, align: 1, max: p.w - 120)
+    }
     private func drawWatch(_ p: Pen) {
         let M: CGFloat = 40, again: () -> Void = { [weak self] in self?.redraw("watch") }, typing = typingTo == "watch"
         let q = CGRect(x: M, y: 34, width: 380, height: 76); p.button(q, "", on: typing) { [weak self] in guard let self else { return }; self.typingTo = "watch"; self.watchTab = 0; self.show("keys", true); self.redraw("keys") }
         let qc = typing ? UIColor(white: 0.1, alpha: 1) : p.soft; p.symbol("magnifyingglass", q.minX + 42, q.midY, 29, qc); p.text(watchFor.isEmpty ? "Search shows" : watchFor, q.minX + 76, q.midY, 29, .regular, qc, max: 290)
-        p.choices(CGRect(x: 450, y: 34, width: 620, height: 76), ["Shows", "Free films", "My videos"], watchTab) { [weak self] i in self?.watchTab = i; self?.watchRow = 0; self?.watchOn = nil }
-        for (i, n) in ["Netflix", "Disney+", "YouTube", "Hulu"].enumerated() {
-            let u = ["https://www.netflix.com", "https://www.disneyplus.com", "https://m.youtube.com", "https://www.hulu.com"][i], r = CGRect(x: p.w - M - CGFloat(4 - i) * 84 + 8, y: 34, width: 76, height: 76)
-            p.site(r.insetBy(dx: 5, dy: 5), n, u, [0xe50914, 0x1b3a8f, 0xff3d3d, 0x1ce783][i], [0x7a050b, 0x0a1440, 0xa31212, 0x0a7a45][i], again); p.hits.append(Hit(rect: r, repeats: false) { [weak self] in self?.browser.open(u); self?.openApp("web"); self?.typingTo = "web" })
-        }
-        if watchTab == 2 {
+        p.choices(CGRect(x: 450, y: 34, width: p.w - 450 - M, height: 76), ["Shows", "Streaming", "Free films", "My videos"], watchTab) { [weak self] i in self?.watchTab = i; self?.watchRow = 0; self?.watchOn = nil }
+        if watchTab == 1 { drawStreams(p); return }
+        if watchTab == 3 {
             p.symbol("film", p.w / 2, p.h * 0.36, 90, p.soft); p.text(playerOut == nil ? "No video on here yet" : "Your video is ready", p.w / 2, p.h * 0.53, 46, .medium, align: 1); p.text(playerOut == nil ? "Add one from the start screen, before you put the phone in." : "It carries on where you stopped.", p.w / 2, p.h * 0.6, 29, .regular, p.soft, align: 1)
             if playerOut != nil { p.button(CGRect(x: p.w / 2 - 140, y: p.h * 0.68, width: 280, height: 88), "Play", on: true, size: 34) { [weak self] in self?.show("watch", false); self?.show("film", true) } }; return
         }
-        let side = watchTab == 1 ? [] : watchFor.isEmpty ? guide.top : guide.found, row = watchTab == 1 ? Show.films : watchFor.isEmpty ? guide.new : Array(guide.found.dropFirst(3))
-        guard let s = watchOn ?? (watchTab == 1 ? Show.films[0] : watchFor.isEmpty ? guide.new.first ?? guide.top.first : guide.found.first) else {
+        let side = watchTab == 2 ? [] : watchFor.isEmpty ? guide.top : guide.found, row = watchTab == 2 ? Show.films : watchFor.isEmpty ? guide.new : Array(guide.found.dropFirst(3))
+        guard let s = watchOn ?? (watchTab == 2 ? Show.films[0] : watchFor.isEmpty ? guide.new.first ?? guide.top.first : guide.found.first) else {
             p.text(guide.failed ? "Couldn't reach the guide" : watchFor.isEmpty ? "Finding something good" : "Nothing called that", p.w / 2, p.h * 0.5, 46, .light, align: 1); if guide.failed { p.button(CGRect(x: p.w / 2 - 130, y: p.h * 0.58, width: 260, height: 84), "Try again", on: true, size: 33) { [weak self] in self?.guide.read() } }; return
         }
         func poster(_ r: CGRect, _ q: Show, _ k: CGFloat = 24) {
@@ -121,14 +127,14 @@ extension Stage {
         p.c.restoreGState()
         let x = h.minX + 44; p.text(s.name, x, h.minY + 76, 58, .bold, .white, max: h.width * 0.62); p.text([s.score.map { String(format: "★ %.1f", $0) } ?? "", s.year, s.kinds, s.where1].filter { !$0.isEmpty }.joined(separator: "   "), x, h.minY + 132, 26, .medium, UIColor(white: 1, alpha: 0.85), max: h.width * 0.62)
         p.words(s.about, x, h.minY + 162, 26, h.width * 0.5, 3, .regular, UIColor(white: 1, alpha: 0.85))
-        let go = s.film.isEmpty ? (s.where1.isEmpty ? "Where to watch" : "Watch on \(s.where1)") : "Play", gw = min(460, p.width(go, p.font(30, .semibold)) + 130)
+        let go = s.film.isEmpty ? "Trailer" : "Play", gw = min(460, p.width(go, p.font(30, .semibold)) + 130)
         p.button(CGRect(x: x, y: h.maxY - 106, width: gw, height: 76), "", on: true) { [weak self] in self?.play(s) }; p.symbol("play.fill", x + 42, h.maxY - 68, 26, UIColor(white: 0.1, alpha: 1)); p.text(go, x + 70, h.maxY - 68, 30, .semibold, UIColor(white: 0.1, alpha: 1), max: gw - 90)
         // down the side, and along the bottom
         if !side.isEmpty {
             p.text(watchFor.isEmpty ? "Favorites" : "Best match", M + 6, 158, 27, .semibold); let ph = (p.h - 196 - 34 - 2 * 18) / 3
             for (i, q) in side.prefix(3).enumerated() { poster(CGRect(x: M, y: 190 + CGFloat(i) * (ph + 18), width: 234, height: ph), q) }
         }
-        let y = h.maxY + 58, pages = max(1, row.count); p.text(watchTab == 1 ? "Free, from the Internet Archive" : watchFor.isEmpty ? "New today" : "More", left + 6, h.maxY + 32, 27, .semibold); if watchTab == 0 { p.text("Shows by TVmaze", p.w - M, h.maxY + 32, 20, .regular, p.soft, align: 2) }
+        let y = h.maxY + 58, pages = max(1, row.count); p.text(watchTab == 2 ? "Free, from the Internet Archive" : watchFor.isEmpty ? "New today" : "More", left + 6, h.maxY + 32, 27, .semibold); if watchTab == 0 { p.text("Shows by TVmaze", p.w - M, h.maxY + 32, 20, .regular, p.soft, align: 2) }
         let hh = p.h - y - 34, n = Int((p.w - M - left + 16) / (hh * 0.74 + 16)), w = (p.w - M - left - CGFloat(n - 1) * 16) / CGFloat(n); watchRow = max(0, min(watchRow, (pages - 1) / max(1, n)))
         for (i, q) in row.dropFirst(watchRow * n).prefix(n).enumerated() { poster(CGRect(x: left + CGFloat(i) * (w + 16), y: y, width: w, height: hh), q) }
         if row.count > n { for (i, k) in ["chevron.left", "chevron.right"].enumerated() { p.button(CGRect(x: p.w - M - (watchTab == 0 ? 360 : 132) + CGFloat(i) * 68, y: h.maxY + 8, width: 60, height: 46), "", size: 20, symbol: k) { [weak self] in self?.watchRow += i == 0 ? -1 : 1 } } }

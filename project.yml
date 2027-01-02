@@ -17,6 +17,8 @@ targets:
         MARKETING_VERSION: "1.0"
         CURRENT_PROJECT_VERSION: "1"
         ENABLE_BITCODE: NO
+        SWIFT_OBJC_BRIDGING_HEADER: Overlay/Overlay-Bridging-Header.h
+        CLANG_ENABLE_OBJC_ARC: YES
     info:
       path: Overlay/Info.plist
       properties:

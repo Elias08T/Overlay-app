@@ -7,6 +7,10 @@ final class Voice {
     private var ask: SFSpeechAudioBufferRecognitionRequest?, task: SFSpeechRecognitionTask?
     private var used = 0, run = 0
     private(set) var on = false
+    /// true while the phone itself is talking, so it never answers itself
+    var deaf = false { didSet { if oldValue != deaf, on { restart() } } }
+    /// how loud you are right now
+    private(set) var level: Float = 0
     /// each new finished piece of speech
     var onWords: ((String) -> Void)?, onPart: ((String) -> Void)?, onState: (() -> Void)?
     private var quiet: Timer?
@@ -24,7 +28,10 @@ final class Voice {
         let n = engine.inputNode, f = n.outputFormat(forBus: 0)
         guard f.sampleRate > 0 else { return }
         n.removeTap(onBus: 0)
-        n.installTap(onBus: 0, bufferSize: 2048, format: f) { [weak self] b, _ in self?.ask?.append(b) }
+        n.installTap(onBus: 0, bufferSize: 2048, format: f) { [weak self] b, _ in
+            guard let self else { return }; if !self.deaf { self.ask?.append(b) }
+            if let d = b.floatChannelData?[0], b.frameLength > 0 { var s: Float = 0; let n = Int(b.frameLength); for i in stride(from: 0, to: n, by: 4) { s += d[i] * d[i] }; self.level += ((s / Float(n / 4)).squareRoot() - self.level) * 0.4 }
+        }
         engine.prepare(); do { try engine.start() } catch { return }
         on = true; listen(); onState?()
     }
@@ -35,7 +42,7 @@ final class Voice {
         ask = r
         task = ear?.recognitionTask(with: r) { [weak self] res, err in
             DispatchQueue.main.async {
-                guard let self, self.on, me == self.run else { return }
+                guard let self, self.on, !self.deaf, me == self.run else { return }
                 if let res {
                     let t = res.bestTranscription.formattedString; if !t.isEmpty { self.onPart?(t) }
                     self.quiet?.invalidate()

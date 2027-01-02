@@ -46,6 +46,8 @@ final class Camera: NSObject, ARSessionDelegate, AVCaptureVideoDataOutputSampleB
     private(set) var note = ""
     /// keeps bright windows from washing out, on phones that can
     var wantHDR = false
+    /// how the room looks. 0 natural: fewer pictures a second, each with more light in it. 1 sharp: 4K. 2 smooth: 60 a second
+    var look = 0
     /// the phone can sit in the viewer either way round
     var flipped = false
     var onShot: ((Shot) -> Void)?
@@ -70,6 +72,8 @@ final class Camera: NSObject, ARSessionDelegate, AVCaptureVideoDataOutputSampleB
     #if targetEnvironment(simulator)
     func feed(_ s: Shot, _ w: [Wall]) { lock.lock(); latest = s; found = Dictionary(uniqueKeysWithValues: w.map { ($0.id, $0) }); lock.unlock(); settled = true }
     #endif
+    /// the same lens again, after the look of the room changed
+    func again() { queue.async { [self] in if lensNow == .walk { runWalk() } } }
     func stop() { ar.pause(); queue.async { [self] in wide.stopRunning() } }
 
     // MARK: walk
@@ -80,11 +84,25 @@ final class Camera: NSObject, ARSessionDelegate, AVCaptureVideoDataOutputSampleB
         c.environmentTexturing = .none
         c.planeDetection = [.vertical, .horizontal]
         if ARWorldTrackingConfiguration.supportsFrameSemantics(.smoothedSceneDepth) { c.frameSemantics.insert(.smoothedSceneDepth) }
-        let f = ARWorldTrackingConfiguration.supportedVideoFormats.filter { $0.framesPerSecond >= 60 }
+        let all = ARWorldTrackingConfiguration.supportedVideoFormats; func area(_ v: ARConfiguration.VideoFormat) -> CGFloat { v.imageResolution.width * v.imageResolution.height }
+        var f = all.filter { $0.framesPerSecond >= 60 && $0.imageResolution.width < 2400 }
+        if look == 0 { let g = all.filter { $0.framesPerSecond < 60 && $0.imageResolution.width < 2400 }; if !g.isEmpty { f = g } }
+        if look == 1 { let g = all.filter { $0.imageResolution.width >= 2400 }, slow = g.filter { $0.framesPerSecond < 60 }; if !g.isEmpty { f = slow.isEmpty ? g : slow } }
         let hdr = f.filter { $0.isVideoHDRSupported }; c.videoHDRAllowed = wantHDR && !hdr.isEmpty
-        if let best = (c.videoHDRAllowed ? hdr : f).max(by: { $0.imageResolution.width * $0.imageResolution.height < $1.imageResolution.width * $1.imageResolution.height }) { c.videoFormat = best }
-        note = "Walk, \(Int(c.videoFormat.imageResolution.width)) × \(Int(c.videoFormat.imageResolution.height))"
+        if let best = (c.videoHDRAllowed ? hdr : f).max(by: { area($0) < area($1) }) { c.videoFormat = best }
+        note = "Walk, \(Int(c.videoFormat.imageResolution.width)) × \(Int(c.videoFormat.imageResolution.height)) at \(c.videoFormat.framesPerSecond)"
         ar.run(c, options: [])
+        let l = look; queue.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.light(l) }
+    }
+    /// Room tracking likes very short exposures, which makes a dim room grainy. This lets each picture take in light for longer, the way your camera app does
+    private func light(_ l: Int) {
+        guard lensNow == .walk, l == look, let d = ARWorldTrackingConfiguration.configurableCaptureDeviceForPrimaryCamera, (try? d.lockForConfiguration()) != nil else { return }
+        defer { d.unlockForConfiguration() }
+        let fps = d.activeVideoMinFrameDuration.seconds, most = d.activeFormat.maxExposureDuration, least = d.activeFormat.minExposureDuration
+        let want = CMTime(seconds: l == 2 ? 1.0 / 60 : l == 1 ? 1.0 / 30 : 1.0 / 40, preferredTimescale: 1_000_000)
+        if CMTimeCompare(want, least) > 0, CMTimeCompare(want, most) < 0, fps.isFinite { d.activeMaxExposureDuration = want }
+        if d.isExposureModeSupported(.continuousAutoExposure) { d.exposureMode = .continuousAutoExposure }
+        if d.isLowLightBoostSupported { d.automaticallyEnablesLowLightBoostWhenAvailable = true }
     }
     func session(_ session: ARSession, didUpdate frame: ARFrame) {
         guard lensNow == .walk else { return }
@@ -243,12 +261,22 @@ final class Camera: NSObject, ARSessionDelegate, AVCaptureVideoDataOutputSampleB
         return simd_slerp(a.1, b.1, Float((t - a.0) / max(1e-4, b.0 - a.0)))
     }
 
+    /// how far your eyes are from the camera, in metres: across, up, and behind it. The camera sits in a corner of the phone, and the phone sits in front of your eyes
+    var offBy: Float = 1
+    private static let gap: V3 = {
+        var u = utsname(); uname(&u); let id = withUnsafeBytes(of: &u.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        // half the phone's long and short sides, less how far in the cameras sit
+        let big = ["iPhone14,3", "iPhone15,3", "iPhone16,2", "iPhone17,2", "iPhone18,2", "iPhone14,8", "iPhone15,5", "iPhone17,4"].contains(id)
+        return V3((big ? 0.0807 : 0.0745) - 0.024, -((big ? 0.0388 : 0.0357) - 0.0145), 0.062)
+    }()
     /// Both lenses report from their own starting point, so each new start is lined up with where you already were.
     private func push(_ p: CVPixelBuffer, _ lens: V4, _ aspect: Float, _ raw: M4, _ time: Double, _ isWide: Bool, _ depth: CVPixelBuffer? = nil, _ settled: Bool = true) {
         if !settled { var h = lastHead; if flipped { h = h * M4(simd_quatf(angle: .pi, axis: V3(0, 0, 1))) }; let s = Shot(pixels: p, lens: lens, aspect: aspect, head: h, time: time, wide: isWide, depth: depth); lock.lock(); latest = s; lock.unlock(); return }
         if needBase { let b = lastHead.level * raw.level.inverse; lock.lock(); base = b; lock.unlock(); needBase = false }
         var head = base * raw
         lastHead = head; learnGrain(p)
+        // Seen from between your eyes instead of from the camera. It's exact for things about as far away as your windows
+        let g = Camera.gap * offBy, far: Float = 1.3; var lens = lens; lens.z += lens.x * g.x / far; lens.w -= lens.y * g.y / far; let near = (far + g.z) / far; lens.x *= near; lens.y *= near; head = head * M4(at: g)
         if flipped { head = head * M4(simd_quatf(angle: .pi, axis: V3(0, 0, 1))) }
         let s = Shot(pixels: p, lens: lens, aspect: aspect, head: head, time: time, wide: isWide, depth: depth)
         lock.lock(); latest = s; lock.unlock()
