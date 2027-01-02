@@ -8,14 +8,14 @@ import UniformTypeIdentifiers
 import ImageIO
 import simd
 
-final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDelegate, UIDocumentPickerDelegate, UIGestureRecognizerDelegate {
+final class Stage: GCEventViewController, MTKViewDelegate, PHPickerViewControllerDelegate, UIDocumentPickerDelegate, UIGestureRecognizerDelegate {
     var set = Settings.load() { didSet { dirtySettings = true } }
     private var dirtySettings = false
     let mtk = MTKView()
     var gfx: Renderer!
     let camera = Camera(), reader = HandReader()
     let hands = [Hand(), Hand()], pad = Hand()
-    var padSeen = -10.0, padHeld = [false, false, false, false], padPlays = false
+    var padSeen = -10.0, padHeld = [false, false, false, false], padPlays = false, padHeldAt: Double?, padTold = false, padInGame = false, padGame = false
     var panels: [Panel] = [], by: [String: Panel] = [:]
     var browser: Browser!, claude: Browser!, laptop: Laptop!, day = Day()
     let voice = Voice(), sound = Ticks(), speaker = Speaker(), pair = EyePair(frame: .zero)
@@ -55,7 +55,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
     var sumAt = 0, reading = false
     // the palm panel
     var handsOff = false, captions = false, orbFade: Float = 0, orbAt = V3(0, 0, -1), dockOn = true, dockLow = 0.0, dockAt = V3(0, 0, 0), shownTime = 0.0, slowFor = 0, lostFor = 0.0, savedWindows: [WindowState] = [], triedPalm = false, spread: [(String, V3, Float)] = [], heardNow = "", heardAt = 0.0
-    var helloAt: Double?, helloFrom = M4(at: V3(0, 0, 0)), ink: MTLTexture?, webMore = false, back: [WindowState] = [], tracing = false
+    var helloAt: Double?, helloFrom = M4(at: V3(0, 0, 0)), ink: MTLTexture?, webMore = false, asking: (String, String, String, String?, (Bool) -> Void)?, back: [WindowState] = [], tracing = false
     var setupStep = 0, practice = 0, greeted = false, afterSetup: [String] = []
     var going: Int?, planetAt = 0, say = ("", "", ""), bannerEnds: Double?, boxSince: Double?, boxDone = false, boxSize = V2(0, 0), boxFrom = V3(0, 0, 0), warned = false, dockMoves = false
     // games, video and words
@@ -77,7 +77,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
 
     // MARK: start
     override func viewDidLoad() {
-        super.viewDidLoad()
+        super.viewDidLoad(); controllerUserInteractionEnabled = false   // the phone would also act on a controller's buttons by itself
         view.backgroundColor = .black
         mtk.frame = view.bounds; mtk.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         guard let g = Renderer(view: mtk) else { info.text = "This phone can't run the graphics."; return }
@@ -90,7 +90,8 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
         arc = Canvas(device: g.device, queue: g.queue); wallArt = Canvas(device: g.device, queue: g.queue); orb = Canvas(device: g.device, queue: g.queue); pill = Canvas(device: g.device, queue: g.queue); cog = Canvas(device: g.device, queue: g.queue); camera.look = set.picture; camera.offBy = set.cameraOff / 10; speaker.onEnd = { [weak self] in DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self?.voice.deaf = false } }
         camera.startGrain(set.seenGrain); camera.wantHDR = set.hdr; build(); listenForPads(); loadInk(); drawChips(); loadPhotos(); start()
         browser.onChange = { [weak self] in guard let self, let w = self.by["web"] else { return }; w.isMedia = !self.browser.home; self.redraw("web"); self.redraw("webbar"); self.redraw("keys") }
-        claude.home = false
+        claude.home = false; browser.keeps = true
+        for b in [browser!, claude!] { b.onAsk = { [weak self] in self?.ask($0, $1, $2, $3, $4) }; b.onNote = { [weak self] in self?.banner($0, $1, $2) } }
         for b in [browser!, claude!] {
             b.onSignIn = { [weak self, weak b] in if let b { self?.asksToSignIn(b, $0, $1, $2) } }
             b.onFail = { [weak self] in self?.banner("wifi.exclamationmark", $0.isEmpty ? "That page didn't open" : "\($0) didn't open", $1) }
@@ -176,11 +177,21 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
         if v { touched(p) } else if id != "home", id != "center", p.parent == nil { emptyAt = CACurrentMediaTime() }
         redraw("dock"); redraw("rail"); if p.parent == nil { sound.pan = clamp(wrap(angles(head.forward).yaw - angles(simd_normalize(p.pos - head.position)).yaw) * 1.1, -0.7, 0.7); tick(v ? .open : .close) }; saveWindows()
     }
+    /// One question at a time, in front of you. With the phone in your hand it's the phone's own question instead
+    func ask(_ title: String, _ text: String, _ yes: String, _ no: String?, _ done: @escaping (Bool) -> Void) {
+        answer(false)
+        if signView != nil || !split {
+            let a = UIAlertController(title: title, message: text, preferredStyle: .alert); if let no { a.addAction(UIAlertAction(title: no, style: .cancel) { _ in done(false) }) }; a.addAction(UIAlertAction(title: yes, style: .default) { _ in done(true) })
+            if presentedViewController == nil { present(a, animated: true) } else { done(false) }; return
+        }
+        asking = (title, text, yes, no, done); if by["ask"]!.open { by["ask"]!.repaint(set) } else { show("ask", true) }; tick(.big)
+    }
+    func answer(_ yes: Bool) { guard let a = asking else { return }; asking = nil; show("ask", false); a.4(yes) }
     /// Puts a window in front of where you face now. What's already there moves aside for an app, and small things find their own empty spot
     func place(_ p: Panel) {
         guard p.parent == nil else { return }
         let f = angles(head.forward); free(p); p.pos = head.position + direction(f.yaw + (Stage.isMain(p) ? 0 : p.home.x), clamp(p.home.y, -1, 1)) * p.dist; p.shownPos = p.pos; p.facing = head.position; p.pinAt = nil; p.fling = V2(0, 0)
-        if quiet || p.isDock { return }; if Stage.isMain(p) { tidy(p) } else if !["banner", "caption", "setup", "center", "keys", "signin", "score", "lens", "board"].contains(p.id), !p.lamp { slip(p) }
+        if quiet || p.isDock { return }; if Stage.isMain(p) { tidy(p) } else if !["banner", "caption", "setup", "center", "keys", "signin", "ask", "score", "lens", "board"].contains(p.id), !p.lamp { slip(p) }
     }
     /// a bar rides along with its window
     func ride(_ c: Panel) {
@@ -233,7 +244,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
     }
     func states() -> [WindowState] {
         let f = angles(head.forward).yaw
-        return panels.filter { $0.open && !$0.isDock && $0.parent == nil && !["fit", "guide", "banner", "setup", "center", "caption", "board", "score", "lens", "play", "signin", "home", "apps"].contains($0.id) }.map { p in
+        return panels.filter { $0.open && !$0.isDock && $0.parent == nil && !["fit", "guide", "banner", "setup", "center", "caption", "board", "score", "lens", "play", "signin", "ask", "home", "apps"].contains($0.id) }.map { p in
             let r = p.pos - head.position, a = angles(simd_normalize(r))
             return WindowState(id: p.id, x: p.wall == nil ? simd_length(r) : p.freeDist, y: 0, z: 0, yaw: wrap(a.yaw - f), pitch: a.pitch, scale: p.wall == nil ? p.scale : p.freeScale, w: p.w, h: p.h)
         }
@@ -575,7 +586,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
         runGame(now, dt); nightTurn(dt); runPlace(now, dt)
         if let t = backAt, now - t > 0.8 { backAt = nil; recenter(); banner("checkmark.circle", "Welcome back", "Right where you left off.") }
         gfx.photoMix += ((around ? 1 : 0) - gfx.photoMix) * min(1, dt * 5)
-        if by["web"]!.open, !direct || seconds % 2 == 0 && now - secondAt < 0.05 { browser.copy(now: now) }; if by["claude"]!.open { claude.copy(now: now) }
+        direct = directOK; browser.step(dt); claude.step(dt); if by["web"]!.open, !direct { browser.copy(now: now) }; if by["claude"]!.open { claude.copy(now: now) }
         pullVideo()
         clockTick += 1; if now - secondAt >= 1 { secondAt = now; seconds += 1; eachSecond(now) }
         if shade?.isHidden != sheet.isHidden { shade?.isHidden = sheet.isHidden }
@@ -874,7 +885,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
         } else if d.part == .body, p.isPlanet || p.id == "model" { p.spin += dy * -5 }
         else if d.part == .body, let live = p.onPointer { if let s, s.panel === p { d.local = s.u; live(s.u, true) } }
         else if d.part == .body, let scroll = p.onScroll {
-            if d.moved > 0.035 { let v = V2(dy * 1.6, dp * 2.4); scroll(v); d.fling += (v - d.fling) * 0.35 }
+            if d.moved > 0.035 { let page = p.id == "web" || p.id == "claude", z = page ? patch(p) : nil; p.scrollAt = d.local; let v = z.map { V2(dy / ($0.w * 2), dp / ($0.h * 2)) * 1.15 } ?? V2(dy * 1.6, dp * 2.4); scroll(v); d.fling += (v - d.fling) * 0.35 }
         } else if d.part.stretches {
             // The opposite side stays exactly where it is, and what you hold stays under your fingers
             func spot() -> V2? { let z = V3(d.m0.columns.2.x, d.m0.columns.2.y, d.m0.columns.2.z), o = d.m0.position - head.position, den = simd_dot(z, h.aim); guard den < -0.05 else { return nil }; let q = d.m0.inverse.move(head.position + h.aim * (simd_dot(o, z) / den)); return V2(q.x, q.y) / d.k0 }
@@ -1010,6 +1021,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
             } else {
                 let shine = set.glow > 0.1 && p.canCurve && p.isMedia && (p.id == "film" || cinemaOn && p.id == cinemaId) ? media(p) : nil, edge: Float = shine != nil ? 1.1 : 0.3
                 var sh = u; sh.size = V4(p.w + edge, p.h + edge, 0, 2); sh.extra.x = set.shadow; sh.hover = V4(edge, 0, 0, 0); sh.bend.y = p.id == "film" ? Float(film3D) : 0; sh.bend.z = shine != nil ? set.glow * (cinemaOn ? (set.place < 3 ? 0.045 : 0.09) : 0.08) : 0; out.append(Quad(u: sh, model: part(0, shine != nil ? 0 : -0.018, -0.012), tex: shine))
+                if direct, p.id == "web" { bars(p, m, front, base, &out); rest(p); continue }   // the page itself is the window
                 u.size = V4(p.w, p.h, p.corner * (0.25 + set.round * 0.15), p.isMedia ? 1 : 0); u.eye = V4(set.blend ? 1 : 0, 0, 0, set.edge > 0 ? 1 : 0)
                 if p.unfoldAt != nil { unfold(p, &u, now); out.removeLast() }
                 if let k = p.sky, !p.isMedia { u.more.z = 1; u.more.w = p.skyDay; u.color = k; u.uv = p.skyIn; if p.skyIn.z == 0 { u.uv = V4(0, 0, 0, 0) } }

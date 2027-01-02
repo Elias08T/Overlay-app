@@ -59,7 +59,7 @@ extension Stage {
         p.button(CGRect(x: p.w / 2 + 14, y: p.h - 130, width: 336, height: 96), "Not now", size: 36) { [weak self] in self?.signing = nil; self?.show("signin", false) }
     }
     func beginSignIn() {
-        guard signView == nil, let b = signing else { return }; pair.off(browser.deck, browser.now); view.insertSubview(pair, belowSubview: mtk); direct = false
+        guard signView == nil, let b = signing else { return }; QuietKeyboard(false); b.inHand = true; gfx.inStep = false; pair.off(browser.deck, browser.now); view.insertSubview(pair, belowSubview: mtk); direct = false
         by["signin"]?.open = false
         let v = SignIn(frame: view.bounds); signView = v
         v.host.text = b.address; v.note.text = "Use your own keyboard. Overlay never reads what you type."
@@ -78,8 +78,8 @@ extension Stage {
         } }
     }
     func endSignIn() {
-        guard let v = signView, let b = signing else { return }
-        signTimer?.invalidate(); signTimer = nil; signView = nil; signing = nil
+        guard let v = signView, let b = signing else { return }; b.inHand = false
+        _ = view.endEditing(true); QuietKeyboard(true); signTimer?.invalidate(); signTimer = nil; signView = nil; signing = nil
         b.deck.removeFromSuperview(); seat(b); v.removeFromSuperview()
         mtk.isHidden = false; mtk.isPaused = false; split = true; sheet.isHidden = true; becomeFirstResponder()
         let id = b === claude ? "claude" : "web"; show(id, true); typingTo = id; backAt = CACurrentMediaTime(); redraw("webbar")

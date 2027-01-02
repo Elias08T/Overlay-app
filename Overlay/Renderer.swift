@@ -40,6 +40,8 @@ final class Renderer {
     var wantView: ((CGImage?) -> Void)?
     /// a plain grid with nothing corrected, to photograph through each lens
     var testGrid = false
+    /// shown together with a live page
+    var inStep = false
     /// lights you placed: where and how strong, their color, and how far the real room is turned down
     var lamps = [V4](repeating: V4(0, 0, 0, 0), count: 4), lampColors = [V4](repeating: V4(1, 1, 1, 0), count: 4), lampCount = 0, dimmer: Float = 1
 
@@ -214,7 +216,9 @@ final class Renderer {
         }
         if let want = wantView { wantView = nil; picture(of: shot, quads, s, flipped, room, blurred, cb, want) }
         cb.addCompletedHandler { [weak self] b in _ = keep.count; let t = b.gpuEndTime - b.gpuStartTime; DispatchQueue.main.async { if let self, t > 0 { self.cost += (t - self.cost) * 0.05 } } }
-        cb.present(drawable); cb.commit()
+        // a live page is moved by the phone's own screen. Showing this picture in the very same moment keeps the two from drifting apart
+        if let l = view.layer as? CAMetalLayer, l.presentsWithTransaction != inStep { l.presentsWithTransaction = inStep }
+        if inStep { cb.commit(); cb.waitUntilScheduled(); drawable.present() } else { cb.present(drawable); cb.commit() }
     }
 
     static func halfView(_ s: Settings, _ split: Bool) -> Float { tanf((split ? 78 : 62) * .pi / 360) / (s.roomSize / 10) }
