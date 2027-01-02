@@ -7,6 +7,14 @@ jobs:
     steps:
       - run: |
           sudo apt-get install -y -q imagemagick >/dev/null; mkdir o; cd o
-          for n in alps_field bergen belfast_sunset blouberg_sunrise_2 bell_park_pier birchwood autumn_forest_04 cape_hill bambanani_sunset snowy_forest_path_01 snowy_park_01 spruit_sunrise rogland_clear_night dikhololo_night satara_night lilienstein kiara_1_dawn evening_road_01 moonlit_golf the_sky_is_on_fire table_mountain_1 lakeside_sunrise lakes qwantani_night rocky_ridge goegap hochsal_field fouriesburg_mountain_midday golden_gate_hills noga beach_cloudy_bridge cape_recife_rock_pools alkantstrand_sunset mount_rainier kloofendal_misty_morning winter_lake_01 winter_evening snow_field golden_bay secluded_beach cape_st_blaize_cave; do
-            curl -sfL -A "Mozilla/5.0" "https://dl.polyhaven.org/file/ph-assets/HDRIs/extra/Tonemapped%20JPG/$n.jpg" -o t.jpg && { echo "$n $(stat -c %s t.jpg) $(identify -format %wx%h t.jpg)" >> list.txt; convert t.jpg -resize 1000x $n.jpg; } || echo "$n no" >> list.txt; done; rm -f t.jpg
+          while read n o x; do curl -sfL -A "Mozilla/5.0" "https://dl.polyhaven.org/file/ph-assets/HDRIs/extra/Tonemapped%20JPG/$n.jpg" -o t.jpg; convert t.jpg -strip -resize 8192x4096 -sampling-factor 4:2:0 -quality 76 $o.jpg; W=8192; cx=$(python3 -c "print(int($x*8192-1100)%8192)"); convert t.jpg -roll -${cx}+0 -crop 2200x1400+0+1150 +repage -resize 660x420 -strip -quality 84 ${o}Small.jpg; done <<L
+          lakeside_sunrise PlaceLake 0.62
+          rogland_clear_night PlaceMilkyWay 0.72
+          snowy_forest_path_01 PlaceSnow 0.42
+          secluded_beach PlaceCove 0.58
+          cape_hill PlaceSummit 0.66
+          kiara_1_dawn PlaceDawn 0.80
+          autumn_forest_04 PlaceAutumn 0.60
+          L
+          rm -f t.jpg; ls -l
           git init -q -b panout; git add .; git -c user.name=b -c user.email=b@users.noreply.github.com commit -qm p; git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" panout
