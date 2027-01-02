@@ -19,6 +19,7 @@ struct Eye {            // one per eye
     float4 lampInfo;    // how many lights, depth there, how dim the real room is
     float4 lamp[4];     // where each light is, and how strong
     float4 glow[4];     // its color
+    float4 world;       // a place around you: which way is its front, how far it reaches round, what moves in it, time
     float4x4 head;      // head rotation in the room
     float4x4 turn;      // how far your head has turned since the camera picture was taken
 };
@@ -73,6 +74,28 @@ static float3 around(float2 frag, constant Eye& e, texture2d<float> photo, float
     float o = max(abs(b - 0.5) - 0.5, 0.0);
     float base = max(0.0, log2(float(photo.get_width()) / e.pano.x * e.tanv.x * 2.0 / e.vp.z));
     return photo.sample(s, float2(a, clamp(b, 0.004, 0.996)), level(base + lod + min(6.0, o * 34.0))).rgb * (1.0 - 0.55 * smoothstep(0.0, 1.2, o));
+}
+
+// how much of the place shows here. It opens from straight ahead and its edge is soft
+static float3 lookAt(float2 frag, constant Eye& e) { float2 n = (frag - e.vp.xy) / e.vp.zw * 2.0 - 1.0; return normalize((e.head * float4(n.x * e.tanv.x, -n.y * e.tanv.y, -1.0, 0.0)).xyz); }
+static float reach(float2 frag, constant Eye& e) {
+    if (e.world.y > 3.5) { return 1.0; } float3 d = lookAt(frag, e); float a = acos(clamp(d.x * sin(e.world.x) - d.z * cos(e.world.x), -1.0, 1.0)), wide = 0.05 + 0.2 * smoothstep(0.0, 0.8, e.world.y);
+    return smoothstep(e.world.y + wide, e.world.y - wide, a) * smoothstep(0.0, 0.12, e.world.y);
+}
+// small things in the air: 1 snow, 2 leaves, 3 glints of light, 4 stars that flicker
+static float3 alive(float2 frag, constant Eye& e, float3 c) {
+    int kind = int(e.world.z + 0.5); if (kind == 0) { return c; } float3 d = lookAt(frag, e); float t = e.world.w, side = e.who.x > 0.5 ? 1.0 : -1.0;
+    if (kind == 4) { if (d.y > 0.12) { float l = dot(c, float3(0.3, 0.59, 0.11)), k = hash3(floor(d * 90.0)); c *= 1.0 + 0.35 * sin(t * (2.0 + k * 4.0) + k * 40.0) * smoothstep(0.35, 0.7, l); } return c; }
+    float yaw = atan2(d.x, -d.z), pit = d.y / max(0.25, length(d.xz)); if (abs(pit) > 2.2) { return c; }
+    for (int i = 0; i < 4; i++) {
+        float n = 9.0 + float(i) * 8.0, far = 0.8 + float(i) * 0.9, fall = kind == 1 ? 0.55 : kind == 2 ? 0.34 : 0.05; n = round(n * 6.2831853) / 6.2831853;
+        float2 q = float2((yaw + side * 0.032 / far) * n + (kind == 3 ? 0.0 : 0.35 * sin(t * 0.4 + float(i))), pit * n + t * fall * n / 9.0), id = floor(q), f = fract(q) - 0.5; id.x = fmod(id.x + 400.0 * round(n * 6.2831853), round(n * 6.2831853));
+        float h = hash2(id + float(i) * 37.0); if (h > (kind == 1 ? 0.5 : kind == 2 ? 0.07 : 0.1)) { continue; }
+        float2 o = (float2(hash2(id + 5.3), hash2(id + 9.1)) - 0.5) * 0.6 + float2(sin(t * (0.6 + h * 3.0) + h * 50.0), 0.0) * 0.1, g = f - o; if (kind == 2) { float a = t * (1.0 + h * 9.0) + h * 60.0; g = float2(g.x * cos(a) - g.y * sin(a), (g.x * sin(a) + g.y * cos(a)) * (1.6 + sin(a * 1.3))); }
+        float z = kind == 1 ? 0.05 + 0.04 * hash2(id + 2.0) : kind == 2 ? 0.07 : 0.025, m = smoothstep(z, z * (kind == 2 ? 0.6 : 0.15), length(g));
+        c = kind == 1 ? mix(c, float3(0.97, 0.98, 1.0), m * 0.75) : kind == 2 ? mix(c, mix(float3(0.62, 0.26, 0.07), float3(0.85, 0.55, 0.15), hash2(id + 7.0)), m) : c + float3(1.0, 0.85, 0.6) * m * 0.5 * (0.5 + 0.5 * sin(t * 1.3 + h * 90.0));
+    }
+    return c;
 }
 
 // what the camera saw of this direction a moment ago. alpha 0 where it never looked
@@ -149,6 +172,16 @@ static float3 stars(float3 d, float n, float many, float pix) {
     return c;
 }
 static float ridge(float y, float k) { return 0.055 * k + 0.03 * sin(y * 3.0 + 1.0) + 0.017 * sin(y * 7.0 + 2.0 * k) + 0.007 * sin(y * 17.0 + 0.5) + 0.0035 * sin(y * 41.0 + k); }
+// northern lights: thin curtains, stacked and folded, green low down and violet where they end
+static float3 lights(float3 d, float t) {
+    if (d.y < 0.02) { return float3(0.0); } float3 c = float3(0.0); float2 b = d.xz / (d.y + 0.22);
+    for (int i = 0; i < 12; i++) {
+        float k = float(i) / 11.0; float2 p = b * (1.0 + k * 0.5); float w = p.y * 1.1 + 0.55 * sin(p.x * 0.9 + t * 0.07) + 0.22 * sin(p.x * 2.3 - t * 0.11 + 1.0), fold = abs(sin(w * 1.7 + 0.35 * sin(p.x * 1.3 + t * 0.05)));
+        float ray = 0.65 + 0.35 * sin(p.x * 13.0 + 3.0 * sin(p.x * 3.1 + t * 0.2)) * sin(p.x * 5.0 - t * 0.3), sheet = pow(1.0 - fold, 7.0) * ray * (0.45 + 0.55 * sin(p.x * 0.6 - t * 0.04 + 2.0));
+        c += max(0.0, sheet) * mix(float3(0.10, 0.95, 0.48), float3(0.52, 0.16, 0.85), smoothstep(0.25, 1.0, k)) * (1.0 - k * 0.75);
+    }
+    return c * 0.17 * smoothstep(0.03, 0.35, d.y);
+}
 static float3 evening(float3 d, float pix, bool sharp) {
     float up = max(d.y, 0.0), y = atan2(d.x, -d.z), to = pow(max(-d.z, 0.0), 2.0);
     float3 c = mix(float3(0.075, 0.115, 0.17), float3(0.007, 0.012, 0.034), pow(saturate(up * 1.15), 0.42)) + float3(0.17, 0.075, 0.05) * exp(-up * 7.5) * to;
@@ -170,13 +203,13 @@ static float3 venue(float2 frag, constant Eye& e, float3 left, float3 right, tex
             // small warm lights along the aisles
             for (int i = 0; i < 2; i++) { float x = (i == 0 ? -1.0 : 1.0) * (half1 + 0.55), z = (floor(p.z / 0.9) + 0.5) * 0.9; float2 g = p.xz - float2(x, z); float r = dot(g, g); c += float3(1.0, 0.6, 0.3) * (exp(-r * 260.0) * 0.42 + exp(-r * 14.0) * 0.045) * near * smoothstep(-far - 1.2, -far - 0.4, z); }
         }
-    } else if (kind == 2) {
-        if (d.y > 0.0) { c = evening(d, pix, true); }
+    } else if (kind == 2 || kind == 5) {
+        if (d.y > 0.0) { c = evening(d, pix, true); if (kind == 5) { c += lights(d, e.placeInfo.w) * smoothstep(0.0, pix * 2.0, d.y - ridge(atan2(d.x, -d.z) + 0.6, 1.9)); } }
         else {
             float3 p = d * (h / min(d.y, -0.004)) * -1.0; float t = e.placeInfo.w, calm = exp(-length(p.xz) * 0.07);
             float2 rip = float2(sin(p.x * 2.1 + p.z * 1.3 + t * 0.7) + 0.6 * sin(p.x * 5.3 - p.z * 3.1 - t * 1.1), sin(p.z * 3.7 + t * 0.9) + 0.6 * sin(p.z * 7.9 + p.x * 2.3 + t * 1.3)) * 0.008 * calm;
             float3 up = normalize(float3(d.x + rip.x, -d.y + abs(rip.y) * 0.6, d.z)); float edge = pow(1.0 - saturate(-d.y), 3.0);
-            c = evening(up, pix, false) * mix(0.35, 0.9, edge) + float3(0.002, 0.005, 0.009);
+            c = evening(up, pix, false); if (kind == 5) { c += lights(up, e.placeInfo.w) * smoothstep(0.0, 0.03, up.y - ridge(atan2(up.x, -up.z) + 0.6, 1.9)); } c = c * mix(0.35, 0.9, edge) + float3(0.002, 0.005, 0.009);
             float2 q = float2(max(abs(p.x) - half1, 0.0), p.z + far); c += mix(left, right, smoothstep(-half1, half1, p.x)) * 0.09 / (1.0 + dot(q, q) * 0.9) * (1.0 + rip.y * 30.0);
         }
     } else {
@@ -234,7 +267,9 @@ fragment float4 backF(VOut in [[stage_in]], constant Eye& e [[buffer(0)]], textu
         float step1 = e.vp.w / 12.0; float2 g = off / step1, n1 = round(g), d1 = abs(g - n1) * step1; float2 wide = select(float2(1.2), float2(2.6), fmod(abs(n1), 3.0) < 0.5); float2 on = 1.0 - smoothstep(wide, wide + 1.0, d1);
         float ring = 1.0 - smoothstep(1.5, 2.5, abs(length(off) - step1 * 0.5)), cross = max(on.x, on.y); bool main = abs(off.x) < 3.0 || abs(off.y) < 3.0; return float4(main ? float3(1.0, 0.25, 0.2) : float3(max(cross, ring)), 1);
     }
-    if (e.place.y > 0.997) { float2 v = abs((in.pos.xy - e.vp.xy) / e.vp.zw * 2.0 - 1.0); return float4(venue(at, e, in.g0, in.g1, sky) * (1.0 - e.misc.z * smoothstep(0.85, 1.35, length(v))), 1); }
+    if (e.place.y > 0.997 && e.world.y > 3.4) { float2 v = abs((in.pos.xy - e.vp.xy) / e.vp.zw * 2.0 - 1.0); return float4(venue(at, e, in.g0, in.g1, sky) * (1.0 - e.misc.z * smoothstep(0.85, 1.35, length(v))), 1); }
+    // the place is everywhere you look, so the camera's picture isn't needed at all
+    if (e.misc.y > 0.997 && e.world.y > 3.4 && e.place.y < 0.003) { float2 v = abs((in.pos.xy - e.vp.xy) / e.vp.zw * 2.0 - 1.0); return float4(tone(alive(at, e, around(at, e, photo, 0)), e) * (1.0 - e.misc.z * smoothstep(0.85, 1.35, length(v))), 1); }
     float2 u = camUV(at, e), ur = u, ub = u; if (e.lens.w > 0.0) { ur = camUV(mid + off * bend * (1.0 - e.lens.w * r2), e); ub = camUV(mid + off * bend * (1.0 + e.lens.w * r2), e); }
     float3 c = e.see.y < 0.02 ? plainly(u, ur, ub, e, room) : cleaned(u, e, room);
     float2 f = smoothstep(float2(0), float2(0.03), u) * smoothstep(float2(0), float2(0.03), 1.0 - u);
@@ -246,9 +281,9 @@ fragment float4 backF(VOut in [[stage_in]], constant Eye& e [[buffer(0)]], textu
     float3 r = tone(mix(far, c, f.x * f.y), e);
     if (e.night.x > 0.005) { r = r * (1.0 + e.night.x * 0.8) * (1.0 - 0.35 * e.night.x) + nightLight(u, e, real) * e.night.x * f.x * f.y; }
     if (e.lampInfo.x > 0.5 || e.lampInfo.z < 0.995) { r = lamps(r, at, u, e, real); r = r / (1.0 + max(0.0, max(r.r, max(r.g, r.b)) - 0.85) * 0.8); }
-    if (e.misc.y > 0.005) { r = mix(r, tone(around(at, e, photo, 0), e), e.misc.y); }
+    if (e.misc.y > 0.005) { float k = e.misc.y * reach(at, e); if (k > 0.002) { r = mix(r, tone(alive(at, e, around(at, e, photo, 0)), e), k); } }
     float2 n = abs((in.pos.xy - e.vp.xy) / e.vp.zw * 2.0 - 1.0);
-    r *= e.misc.w; if (e.place.y > 0.003) { r = mix(r, venue(at, e, in.g0, in.g1, sky), e.place.y); }
+    r *= e.misc.w; if (e.place.y > 0.003) { float k = e.place.y * reach(at, e); if (k > 0.002) { r = mix(r, venue(at, e, in.g0, in.g1, sky), k); } }
     return float4(r * (1.0 - e.misc.z * smoothstep(0.85, 1.35, length(n))), 1);
 }
 
@@ -458,8 +493,8 @@ static float4 quadC(VOut in, constant Eye& e, constant Quad& q, texture2d<float>
     g /= float(taps); if (wide > 0.3) { g = mix(g, float3(blur.sample(s, ur).r, blur.sample(s, u).g, blur.sample(s, ub).b), smoothstep(0.3, 0.75, wide)); }
     float2 out2 = max(abs(u - 0.5) - 0.47, 0.0); float beyond = smoothstep(0.0, 0.03, max(out2.x, out2.y));
     if (beyond > 0.0 && e.depth.w > 0.5) { float4 old = remembered(in.pos.xy + push, e, mem); g = mix(g, mix(g * 0.5, old.rgb, old.a), beyond); }
-    if (e.misc.y > 0.005) { float3 ph = float3(0); for (int i = 0; i < 5; i++) { float t = float(i) * 2.399; ph += around(in.pos.xy + float2(cos(t), sin(t)) * 26.0 * q.look.w, e, photo, 4.5 * q.look.w); } g = mix(g, ph * 0.2, e.misc.y); }
-    g = tone(g, e) * e.misc.w * mix(1.0, e.lampInfo.z, 0.85); if (e.place.y > 0.003) { g = mix(g, venue(in.pos.xy + push, e, float3(0.25), float3(0.25), sky), e.place.y); }
+    if (e.misc.y > 0.005) { float3 ph = float3(0); for (int i = 0; i < 5; i++) { float t = float(i) * 2.399; ph += around(in.pos.xy + float2(cos(t), sin(t)) * 26.0 * q.look.w, e, photo, 4.5 * q.look.w); } g = mix(g, ph * 0.2, e.misc.y * reach(in.pos.xy, e)); }
+    g = tone(g, e) * e.misc.w * mix(1.0, e.lampInfo.z, 0.85); if (e.place.y > 0.003) { g = mix(g, venue(in.pos.xy + push, e, e.world.y > 8.0 ? float3(0.25) : float3(0.0), e.world.y > 8.0 ? float3(0.25) : float3(0.0), sky), e.place.y * reach(in.pos.xy, e)); }
     float l = dot(g, float3(0.3, 0.59, 0.11)); g = mix(float3(l), g, 0.82); float dark = min(0.96, q.tint.w + 0.26 * smoothstep(0.42, 0.85, l) * (1.0 - t0 * 0.6));
     g = mix(g, g * q.tint.rgb * 1.15, 0.6); g = g * (1.0 - dark) + q.tint.rgb * 0.018; g += (0.5 - in.uv.y) * 0.06 + 0.012;
     if (open1) {   // the weather, through the window or on one card of it

@@ -3,12 +3,25 @@ import simd
 
 /// Small things to leave around the room or flat on a wall. Stretch one and it shows more. Tap it and the whole app opens.
 extension Stage {
-    static let widgets: [(id: String, name: String, symbol: String, opens: String)] = [("wclock", "Clock", "clock", "clock"), ("wweather", "Weather", "cloud.sun", "weather"), ("wnext", "Calendar", "calendar", "today"), ("wmusic", "Music", "music.note", "music"), ("wphoto", "Photo", "photo", "photo"), ("wpower", "Battery", "battery.75", "center")]
+    static let widgets: [(id: String, name: String, symbol: String, opens: String)] = [("wclock", "Clock", "clock", "clock"), ("wweather", "Weather", "cloud.sun", "weather"), ("wnext", "Calendar", "calendar", "today"), ("wmusic", "Music", "music.note", "music"), ("wphoto", "Photo", "photo", "photo"), ("wpower", "Battery", "battery.75", "center"), ("wlaptop", "My desktop", "laptopcomputer", "laptop"), ("wweb", "My browser", "safari", "web")]
     func buildWidgets() {
         for (i, q) in Stage.widgets.enumerated() {
-            let p = Panel(q.id, q.name, 0.17, 0.17, px: 340); p.home = V2([0.34, -0.34, 0.34, -0.34, 0.5, -0.5][i], [0.22, 0.22, -0.05, -0.05, 0.1, 0.1][i]); p.dist = 1.25; p.corner = 0.036; p.small = true
+            let z: Float = i > 5 ? 0.1 : 0.17, p = Panel(q.id, q.name, z, z, px: 340); p.home = V2([0.34, -0.34, 0.34, -0.34, 0.5, -0.5, 0.2, -0.2][i], [0.22, 0.22, -0.05, -0.05, 0.1, 0.1, -0.4, -0.4][i]); p.dist = 1.25; p.corner = 0.036; p.small = true
             add(p) { [weak self] p in self?.drawWidget(q.id, p) }; p.canvas?.fine = 1; p.onTap = { [weak self] _ in if q.opens == "center" { return }; self?.openApp(q.opens) }
+            guard i > 5 else { continue }   // these two stand on your desk, and what they open comes up right above them
+            p.corner = 0.024; p.dist = 0.8
+            p.onOpen = { [weak self, weak p] in if let self, let p { self.stand(p) } }
+            p.onTap = { [weak self, weak p] _ in
+                guard let self, let p, let o = self.by[q.opens] else { return }; if o.open { self.show(o.id, false); return }
+                let a = angles(simd_normalize(p.pos - self.head.position)); self.openApp(o.id); self.free(o); o.pos = self.head.position + direction(a.yaw, max(o.home.y, 0.04)) * o.dist; o.facing = self.head.position; o.pinAt = nil; o.shownPos = p.pos; o.pop = 0.16; o.popSpeed = 2; self.tidy(o)
+            }
         }
+    }
+    /// puts something small on the nearest table in front of you, or just below where you look when none is found yet
+    func stand(_ p: Panel) {
+        let f = angles(head.forward).yaw + p.home.x, d = direction(f, -0.55)
+        let t = camera.walls().filter { !$0.ceiling && abs($0.normal.y) > 0.85 && $0.place.position.y < head.position.y - 0.2 && $0.place.position.y > head.position.y - 0.95 }.compactMap { $0.hit(head.position, d) }.min()
+        p.pos = head.position + d * (t.map { min($0, 1.4) } ?? p.dist); if t != nil { p.pos.y += p.h * 0.55 }; p.shownPos = p.pos; p.facing = head.position; p.pinAt = nil
     }
     private func drawWidget(_ id: String, _ p: Pen) {
         let u = min(p.w, p.h) / 320, M = 30 * u, wide = p.w > p.h * 1.55, tall = p.h > p.w * 1.35, big = min(p.w, p.h) > 470, f = DateFormatter(), now = Date(), w = UIColor.white
@@ -36,6 +49,10 @@ extension Stage {
             let on = !tunes.title.isEmpty; if let c = tunes.cover, on { p.photo(CGRect(x: 0, y: 0, width: p.w, height: p.h), 62, c, shade: 0.9) } else { p.symbol("music.note", p.w / 2, p.h * 0.36, 84 * u, p.accent, weight: .medium) }
             p.text(on ? tunes.title : "Nothing playing", on ? M : p.w / 2, p.h - (on ? 126 : 80) * u, 32 * u, .semibold, on ? w : p.ink, align: on ? 0 : 1, max: p.w - M * 2); if on { p.text(tunes.by, M, p.h - 90 * u, 24 * u, .medium, UIColor(white: 1, alpha: 0.85), max: p.w - M * 2)
                 for (i, s) in ["backward.fill", tunes.playing ? "pause.fill" : "play.fill", "forward.fill"].enumerated() { let q = CGRect(x: M + CGFloat(i) * 76 * u, y: p.h - 72 * u, width: 70 * u, height: 62 * u); p.symbol(s, q.midX, q.midY, (i == 1 ? 38 : 28) * u, w); p.hits.append(Hit(rect: q, repeats: false) { [weak self] in i == 1 ? self?.tunes.toggle() : self?.tunes.skip(i - 1) }) } }
+        case "wlaptop":
+            p.symbol("laptopcomputer", p.w / 2, p.h * 0.42, 132 * u, p.ink, weight: .light); p.dot(p.w / 2 - 78 * u, p.h * 0.76, 8 * u, laptop.connected ? UIColor(red: 0.42, green: 0.86, blue: 0.5, alpha: 1) : p.soft); p.text(laptop.connected ? "Connected" : "Desktop", p.w / 2 + 12 * u, p.h * 0.76, 34 * u, .semibold, align: 1, max: p.w - M * 2)
+        case "wweb":
+            p.symbol("safari", p.w / 2, p.h * 0.42, 128 * u, p.ink, weight: .light); p.text(browser.web.url == nil ? "Browser" : browser.name(browser.at), p.w / 2, p.h * 0.76, 34 * u, .semibold, align: 1, max: p.w - M * 2)
         case "wphoto":
             if let i = photoThumb { p.photo(CGRect(x: 0, y: 0, width: p.w, height: p.h), 62, i, shade: 0) } else { p.symbol("photo", p.w / 2, p.h * 0.42, 84 * u, p.soft); p.text("No photos yet", p.w / 2, p.h * 0.72, 30 * u, .medium, align: 1, max: p.w - M) }
         default:
@@ -47,11 +64,11 @@ extension Stage {
     }
     /// the page that puts them out
     func drawWidgetRoom(_ p: Pen) {
-        let M: CGFloat = 46, g: CGFloat = 24, w = (p.w - M * 2 - g * 2) / 3, h: CGFloat = 250
+        let M: CGFloat = 46, g: CGFloat = 22, w = (p.w - M * 2 - g * 2) / 3, h: CGFloat = 202
         for (i, q) in Stage.widgets.enumerated() {
-            let r = CGRect(x: M + CGFloat(i % 3) * (w + g), y: 150 + CGFloat(i / 3) * (h + g), width: w, height: h), on = by[q.id]?.open == true; p.card(r, 48); p.symbol(q.symbol, r.minX + 84, r.minY + 88, 74, p.ink, weight: .regular); p.text(q.name, r.minX + 44, r.maxY - 58, 38, .semibold)
-            p.button(CGRect(x: r.maxX - 190, y: r.maxY - 104, width: 154, height: 76), on ? "Out" : "Add", on: on, size: 32) { [weak self] in guard let self else { return }; self.show(q.id, !on); self.redraw("apps") }
+            let r = CGRect(x: M + CGFloat(i % 3) * (w + g), y: 150 + CGFloat(i / 3) * (h + g), width: w, height: h), on = by[q.id]?.open == true; p.card(r, 48); p.symbol(q.symbol, r.minX + 84, r.minY + 72, 66, p.ink, weight: .regular); p.text(q.name, r.minX + 44, r.maxY - 44, 36, .semibold)
+            p.button(CGRect(x: r.maxX - 190, y: r.maxY - 96, width: 154, height: 76), on ? "Out" : "Add", on: on, size: 32) { [weak self] in guard let self else { return }; self.show(q.id, !on); self.redraw("apps") }
         }
-        p.text("Pull an edge or a corner to make one bigger. The square under it lays it flat on a wall.", p.w / 2, p.h - 50, 30, .regular, p.soft, align: 1, max: p.w - 120)
+        p.text("Pull an edge or a corner to make one bigger. My desktop and My browser stand on your desk.", p.w / 2, p.h - 50, 30, .regular, p.soft, align: 1, max: p.w - 120)
     }
 }

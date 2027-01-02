@@ -8,14 +8,14 @@ extension Stage {
         let want: Float, p = by[cinemaId]
         if cinemaOn, p?.open != true { cinemaOn = false; before = nil }
         if cinemaOn, set.place == 2, gfx.sky == nil, !skyAsked { skyAsked = true; fetch("8k_stars_milky_way.jpg", 8192) { [weak self] t in self?.gfx.sky = t } }
-        if cinemaOn, set.place < 3, let p {
+        if cinemaOn, set.place < 3, world == "", !leaving, let p {
             let d = head.position - cinemaFrom; want = 1 - clamp((simd_length(V3(d.x, d.y * 0.6, d.z)) - 0.45) / 0.3, 0, 1)
             let r = p.shownPos - head.position, low = -p.h * sizeOf(p) / 2
             gfx.place.x = Float(set.place + 1); gfx.place.z = angles(simd_normalize(r)).yaw
             sceneFloor += ((p.shownPos.y + low - (set.place == 0 ? 0.3 : 0.14)) - sceneFloor) * (gfx.place.y < 0.02 ? 1 : min(1, dt * 4))
             gfx.place.w = sceneFloor; gfx.placeTex = mediaOf(p); gfx.placeInfo = V4(simd_length(V3(r.x, 0, r.z)), p.w * sizeOf(p), p.id == "film" ? Float(film3D) : 0, Float(now.truncatingRemainder(dividingBy: 1000)))
         } else { want = 0 }
-        gfx.place.y += (want - gfx.place.y) * min(1, dt * 2.4); if want == 0, gfx.place.y < 0.004 { gfx.place.y = 0; gfx.placeTex = nil }
+        gfx.place.y += (want - gfx.place.y) * min(1, dt * 2.4); if want == 0, worldDrawn == 0, gfx.place.y < 0.004 { gfx.place.y = 0; gfx.placeTex = nil }
     }
     /// the picture, mirrored in the water or the polished floor
     func reflection(_ p: Panel, _ u: QuadU, _ tex: MTLTexture?, _ right: MTLTexture?) -> Quad? {

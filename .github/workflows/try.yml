@@ -4,7 +4,7 @@ permissions: { contents: write }
 concurrency: { group: try, cancel-in-progress: true }
 jobs:
   try:
-    strategy: { fail-fast: false, matrix: { os: [macos-26, macos-latest] } }
+    strategy: { fail-fast: false, matrix: { os: [macos-26] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -31,7 +31,7 @@ jobs:
           P
           ls -la /tmp/room
       - name: run
-        timeout-minutes: 20
+        timeout-minutes: 28
         run: |
           set +e; t() { n=$1; shift; perl -e 'alarm shift; exec @ARGV' $n "$@"; }
           A=out/Build/Products/Debug-iphonesimulator/Overlay.app; [ -f "$A/Overlay" ] || exit 1

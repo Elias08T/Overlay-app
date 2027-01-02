@@ -29,7 +29,8 @@ final class Stage: GCEventViewController, MTKViewDelegate, PHPickerViewControlle
     // settings window
     var page = -1, deep = false, saving = false, pick = 0
     // photos and video
-    var photos: [URL] = [], photoAt = 0, photoThumb: UIImage?, around = false
+    var photos: [URL] = [], photoAt = 0, photoThumb: UIImage?, around = false, world = "", leaving = false, worldFrom = V3(0, 0, 0), worldYaw: Float = 0, worldDrawn: Float = 0, reachNow: Float = 0
+    let air = Air()
     let player = AVPlayer(); var playerOut: AVPlayerItemVideoOutput?, playerTex: (MTLTexture, CVMetalTexture)?
     var toldDark = -100.0
     let tapper = UIImpactFeedbackGenerator(style: .light)
@@ -89,7 +90,7 @@ final class Stage: GCEventViewController, MTKViewDelegate, PHPickerViewControlle
         (mtk.layer as? CAMetalLayer)?.maximumDrawableCount = 2   // the newest picture, not one waiting in line
         arc = Canvas(device: g.device, queue: g.queue); wallArt = Canvas(device: g.device, queue: g.queue); orb = Canvas(device: g.device, queue: g.queue); pill = Canvas(device: g.device, queue: g.queue); cog = Canvas(device: g.device, queue: g.queue); camera.look = set.picture; camera.offBy = set.cameraOff / 10; speaker.onEnd = { [weak self] in DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self?.voice.deaf = false } }
         camera.startGrain(set.seenGrain); camera.wantHDR = set.hdr; build(); listenForPads(); loadInk(); drawChips(); loadPhotos(); start()
-        browser.onChange = { [weak self] in guard let self, let w = self.by["web"] else { return }; w.isMedia = !self.browser.home; self.redraw("web"); self.redraw("webbar"); self.redraw("keys") }
+        browser.onChange = { [weak self] in guard let self, let w = self.by["web"] else { return }; w.isMedia = !self.browser.home; self.redraw("web"); self.redraw("webbar"); self.redraw("keys"); self.redraw("wweb") }
         claude.home = false; browser.keeps = true
         for b in [browser!, claude!] { b.onAsk = { [weak self] in self?.ask($0, $1, $2, $3, $4) }; b.onNote = { [weak self] in self?.banner($0, $1, $2) } }
         for b in [browser!, claude!] {
@@ -101,7 +102,7 @@ final class Stage: GCEventViewController, MTKViewDelegate, PHPickerViewControlle
         for b in [browser!, claude!] { b.onFile = { [weak self] u in self?.gotFile(u) } }
         claude.onChange = { [weak self] in self?.by["claude"]?.isMedia = self?.claude.web.url != nil; self?.redraw("claudebar") }
         day.onChange = { [weak self] in self?.redraw("today") }
-        laptop.onChange = { [weak self] in guard let self else { return }; self.redraw("laptop"); self.banner("laptopcomputer", self.laptop.connected ? "Laptop connected" : "Laptop disconnected", "") }
+        laptop.onChange = { [weak self] in guard let self else { return }; self.redraw("laptop"); self.redraw("wlaptop"); self.banner("laptopcomputer", self.laptop.connected ? "Laptop connected" : "Laptop disconnected", "") }
         UIDevice.current.isBatteryMonitoringEnabled = true
         // other apps keep playing, so a voice call with Claude can go on behind this
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: .mixWithOthers)
@@ -315,6 +316,7 @@ final class Stage: GCEventViewController, MTKViewDelegate, PHPickerViewControlle
             if let f = words.first, ["open", "show"].contains(f), let n = named(l) { ["hide", "center", "lens", "talk", "around", "show", "all", "rest", "captions", "fix", "cinema"].contains(n) ? act(n) : show(n, true); return }
             if let f = words.first, ["close", "hide"].contains(f), let n = named(l) { show(n, false); return }
         }
+        if travel(l) { return }
         if asked(l) { return }
         if words.count <= 3, l.contains("home") { goHome(); return }
         if l.contains("show claude"), words.count <= 6 { showClaude(); return }
@@ -507,39 +509,7 @@ final class Stage: GCEventViewController, MTKViewDelegate, PHPickerViewControlle
         let o: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: most]
         return CGImageSourceCreateThumbnailAtIndex(s, 0, o as CFDictionary)
     }
-    // MARK: places
-    static let places: [(String, String, String)] = [
-        ("Under the Milky Way", "moon.stars", "https://cdn.eso.org/images/large/2017_11_16_La_Silla_FD_12mm_MW-eq-CC.jpg"),
-        ("Telescopes at sunset", "sunset", "https://cdn.eso.org/images/large/fanis360pan-cc-ext.jpg"),
-        ("Stand on Mars", "circle.fill", "https://commons.wikimedia.org/wiki/Special:FilePath/Mastcam-Z%27s_First_360-Degree_Panorama_-_extended_version.jpg?width=3840"),
-        ("Fly the solar system", "paperplane", "page:https://eyes.nasa.gov/apps/solar-system/"),
-        ("Cloud games", "gamecontroller", "page:https://www.xbox.com/play"),
-        ("Find more", "magnifyingglass", "page:https://www.google.com/search?q=free+browser+space+games+and+360+virtual+tours"),
-        ("Build in 3D", "cube.transparent", "page:https://www.tinkercad.com"),
-        ("Free 3D models", "shippingbox", "page:https://www.printables.com"),
-        ("Draw", "scribble.variable", "page:https://excalidraw.com")]
-    func goTo(_ i: Int) {
-        let p = Stage.places[i]
-        if p.2.hasPrefix("page:") { show("web", true); browser.open(String(p.2.dropFirst(5))); typingTo = "web"; return }
-        guard going == nil, let u = URL(string: p.2) else { return }
-        let keep = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("place\(i).jpg")
-        going = i; redraw("places")
-        let land: @Sendable (URL?) -> Void = { [weak self] f in
-            let cg = f.flatMap { Stage.picture($0) }
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.going = nil
-                if let cg { self.surround(cg) } else { try? FileManager.default.removeItem(at: keep); self.banner("wifi.slash", "Couldn't get that place", "Check your internet and try again.") }
-                self.redraw("places")
-            }
-        }
-        if FileManager.default.fileExists(atPath: keep.path) { DispatchQueue.global(qos: .userInitiated).async { land(keep) }; return }
-        var r = URLRequest(url: u); r.setValue("Overlay/1.0 (personal app)", forHTTPHeaderField: "User-Agent")
-        URLSession.shared.downloadTask(with: r) { f, a, _ in
-            guard let f, (a as? HTTPURLResponse)?.statusCode == 200 else { land(nil); return }
-            try? FileManager.default.removeItem(at: keep); try? FileManager.default.moveItem(at: f, to: keep); land(keep)
-        }.resume()
-    }
+    // MARK: surroundings
     private func surround(_ cg: CGImage) {
         let g = gfx!
         DispatchQueue.global(qos: .userInitiated).async {
@@ -549,7 +519,7 @@ final class Stage: GCEventViewController, MTKViewDelegate, PHPickerViewControlle
                 let a = Float(cg.width) / Float(cg.height), full = a > 1.9 && a < 2.1
                 let x: Float = full ? 2 * .pi : a > 2.1 ? min(2 * .pi, a * 1.1) : max(1.7, min(2.5, a * 1.45))
                 self.gfx.photo = t; self.gfx.photoInfo = V4(x, full ? .pi : x / a, full ? 1 : 0, -angles(self.head.forward).yaw)
-                self.around = true; self.redraw("photo"); self.redraw("places")
+                self.world = ""; self.leaving = false; self.worldDrawn = 0; self.gfx.world.z = 0; self.air.play(nil, loud: 0); self.around = true; self.redraw("photo"); self.redraw("places")
             }
         }
     }
@@ -585,7 +555,7 @@ final class Stage: GCEventViewController, MTKViewDelegate, PHPickerViewControlle
         if helloAt == nil { readPad(now, dt) }
         runGame(now, dt); nightTurn(dt); runPlace(now, dt)
         if let t = backAt, now - t > 0.8 { backAt = nil; recenter(); banner("checkmark.circle", "Welcome back", "Right where you left off.") }
-        gfx.photoMix += ((around ? 1 : 0) - gfx.photoMix) * min(1, dt * 5)
+        runWorld(now, dt)
         direct = directOK; browser.step(dt); claude.step(dt); if by["web"]!.open, !direct { browser.copy(now: now) }; if by["claude"]!.open { claude.copy(now: now) }
         pullVideo()
         clockTick += 1; if now - secondAt >= 1 { secondAt = now; seconds += 1; eachSecond(now) }

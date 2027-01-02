@@ -59,18 +59,7 @@ extension Stage {
             p.slider(834, 252, 220, CGFloat(self.slice))
             p.button(CGRect(x: 1082, y: 206, width: 110, height: 92), "", size: 32, symbol: "plus", repeats: true) { [weak self] in guard let self else { return }; self.slice = min(1, self.slice + 0.03) }
         }
-        let places = Panel("places", "Places", 0.62, 0.53, px: 1240); places.home = V2(0, 0.06); places.fixedShape = true
-        add(places) { [weak self] p in
-            guard let self else { return }
-            p.text(self.going == nil ? "Go somewhere" : "On the way. The first trip takes a moment.", 56, 78, 46, .light, max: p.w - 440)
-            if self.around { p.button(CGRect(x: p.w - 380, y: 36, width: 330, height: 84), "Back to my room", on: true, size: 32) { [weak self] in self?.setAround(false) } }
-            for (i, q) in Stage.places.enumerated() {
-                let w = (p.w - 112 - 40) / 3, r = CGRect(x: 56 + CGFloat(i % 3) * (w + 20), y: 146 + CGFloat(i / 3) * 270, width: w, height: 250)
-                p.button(r, "", on: self.going == i, radius: 40) { [weak self] in self?.goTo(i) }
-                p.symbol(q.1, r.midX, r.midY - 34, 74, i == 2 ? UIColor(red: 0.85, green: 0.45, blue: 0.3, alpha: 1) : p.ink); p.text(q.0, r.midX, r.maxY - 52, 33, .regular, align: 1, max: w - 30)
-            }
-            p.text("Photos: P. Horálek/ESO, T. Matsopoulos/ESO (CC BY 4.0), NASA/JPL-Caltech/MSSS/ASU. Planets: Solar System Scope (CC BY 4.0)", 56, p.h - 68, 23, .regular, p.soft, max: p.w - 112)
-        }
+        buildPlaces()
         let setup = Panel("setup", "Setup", 0.6, 0.43, px: 1200); setup.home = V2(0, 0.05); setup.dist = 1.15; setup.fixedShape = true; add(setup) { [weak self] p in self?.drawSetup(p) }
         let ctr = Panel("center", "Controls", 0.3, 0.4728, px: 840); ctr.fixedShape = true; ctr.corner = 0.048; add(ctr) { [weak self] p in self?.drawCenter(p) }
         let cap = Panel("caption", "Captions", 0.62, 0.11, px: 1240); cap.home = V2(0, -0.3); cap.dist = 1.2; cap.corner = 0.03; cap.fixedShape = true; add(cap) { [weak self] p in self?.drawCaption(p) }
@@ -164,7 +153,6 @@ extension Stage {
             y += 190
         } else { y = 104 }
         p.text("Favorites", M, y + 14, 34, .semibold)
-        do { let r = CGRect(x: p.w - M - 230, y: y - 18, width: 230, height: 64); p.text("Clear browser", r.maxX, r.midY, 27, .regular, p.soft, align: 2); p.hits.append(Hit(rect: r, repeats: false) { [weak self] in self?.ask("Clear the browser?", "This closes every tab, forgets where you've been and signs you out of every site, Claude too.", "Clear", "Keep it") { if $0 { self?.browser.forget() } } }) }
         let all = myApps.map { ($0.name, $0.url, $0.a, $0.b) } + Browser.start.enumerated().map { let k = Stage.apps[[0, 6, 4, 8, 3, 9, 13, 1, 12, 10][$0.offset % 10]]; return ($0.element.0, $0.element.2, k.1, k.2) }
         let n = 8, cw = (p.w - M * 2 + 20) / CGFloat(n), d: CGFloat = 104, rows = open.isEmpty && browser.lastTime.isEmpty ? 3 : 2
         for (i, q) in all.prefix(n * rows).enumerated() {
@@ -172,6 +160,7 @@ extension Stage {
             p.site(r, q.0, q.1, q.2, q.3, again); p.text(q.0, x, r.maxY + 28, 25, .regular, align: 1, max: cw - 12)
             p.hits.append(Hit(rect: CGRect(x: x - cw / 2 + 6, y: r.minY - 8, width: cw - 12, height: 160), repeats: false) { [weak self] in self?.browser.open(q.1); self?.typingTo = "web" })
         }
+        do { let r = CGRect(x: p.w - M - 230, y: y - 18, width: 230, height: 64); p.text("Clear browser", r.maxX, r.midY, 27, .regular, p.soft, align: 2); p.hits.append(Hit(rect: r, repeats: false) { [weak self] in self?.ask("Clear the browser?", "This closes every tab, forgets where you've been and signs you out of every site, Claude too. Saved logins stay.", "Clear", "Keep it") { if $0 { self?.browser.forget() } } }) }
     }
     private func drawToday(_ p: Pen) {
         let f = DateFormatter(); f.setLocalizedDateFormatFromTemplate("EEEEMMMMd"); p.text(f.string(from: Date()), 56, 74, 46, .medium, max: p.w - 260)

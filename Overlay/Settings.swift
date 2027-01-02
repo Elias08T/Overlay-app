@@ -32,6 +32,8 @@ struct Settings: Codable {
     var dimRoom: Float = 0
     // the cards beside your window, video shown straight from its player, the ball of light and its voice
     var sides = true, direct = true, orb = true, voiceAt = 0, answers = true
+    // places: how far around you they reach, and their sound
+    var reach = 2, air = true
     // icons
     var iconStyle = 0, iconShape = 1, iconTint = 6, iconBig = false, iconNames = true
     // where you watch

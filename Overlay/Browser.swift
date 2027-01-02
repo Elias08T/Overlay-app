@@ -8,7 +8,8 @@ import Metal
     let deck = UIView(frame: CGRect(origin: .zero, size: Browser.size))
     /// the page's size now. It follows the window
     private(set) var now = Browser.size
-    func fit(_ w: Float, _ h: Float) { now = CGSize(width: (Browser.size.width * CGFloat(w)).rounded(), height: (Browser.size.height * CGFloat(h)).rounded()); deck.bounds = CGRect(origin: .zero, size: now); if deck.transform == .identity { deck.frame = CGRect(origin: .zero, size: now) }; last = 0 }
+    func fit(_ w: Float, _ h: Float) { shape = (CGFloat(w), CGFloat(h)); lay() }
+    private var shape: (CGFloat, CGFloat) = (1, 1)
     private(set) var tabs: [WKWebView] = [], at = 0
     var web: WKWebView { tabs[at] }
     /// the start page is up
@@ -31,8 +32,10 @@ import Metal
     /// something worth a line: picture, title, words
     var onNote: ((String, String, String) -> Void)?
     /// the phone is in your hand, so its own menus are fine
-    var inHand = false { didSet { web.evaluateJavaScript("window.__hand=\(inHand)", in: nil, in: .defaultClient) { _ in } } }
+    var inHand = false { didSet { web.evaluateJavaScript("window.__hand=\(inHand)", in: nil, in: .defaultClient) { _ in }; web.evaluateJavaScript("window.__ovHand=\(inHand)", completionHandler: nil) } }
     private var crashes: [Double] = []
+    /// a login just sent and not yet kept, the name you last typed, and one being filled in over two pages
+    var fresh: (String, String, String)?, lastName: (String, String, Double)?, filling: (String, String, Double)?
     private(set) var texture: MTLTexture?
     /// The page is copied about thirty times a second, but your eyes want more. Between copies the picture slides by what you've scrolled since, so it moves as smoothly as your hand
     var slip: Float { slides && !home ? clamp(total - shownAt, -0.14, 0.14) : 0 }
@@ -62,6 +65,7 @@ import Metal
         plain.userContentController.addUserScript(WKUserScript(source: Browser.player, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page))
         // a picker for files would open flat on the phone, across both eyes, so it's caught first
         plain.userContentController.addUserScript(WKUserScript(source: "addEventListener('click',e=>{const t=e.composedPath()[0];if(!window.__hand&&t&&t.tagName==='INPUT'&&t.type==='file'){e.preventDefault();webkit.messageHandlers.frame.postMessage('file')}},true)", injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .defaultClient))
+        plain.userContentController.addUserScript(WKUserScript(source: Browser.notice, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient)); plain.userContentController.add(self, contentWorld: .defaultClient, name: "login")
         plain.userContentController.addUserScript(WKUserScript(source: Browser.noCookies, injectionTime: .atDocumentEnd, forMainFrameOnly: false, in: .page))
         for j in [Browser.fill, Browser.padGate, Browser.helpers] { plain.userContentController.addUserScript(WKUserScript(source: j, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page)) }
         plain.allowsPictureInPictureMediaPlayback = false; QuietKeyboard(true)
@@ -86,6 +90,7 @@ import Metal
     for(const o of s.options){if(o.hidden)continue;const i=document.createElement('div');i.textContent=(o.selected?'✓  ':'')+o.label;i.style.cssText='padding:13px 16px;border-radius:10px;cursor:pointer;'+(o.selected?'font-weight:600;background:#eef1f6;':'')+(o.disabled?'opacity:.4':'');
     i.onclick=e=>{e.stopPropagation();if(o.disabled)return;if(s.multiple)o.selected=!o.selected;else Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'selectedIndex').set.call(s,o.index);s.dispatchEvent(new Event('input',{bubbles:true}));s.dispatchEvent(new Event('change',{bubbles:true}));shut()};d.appendChild(i)}
     d.__for=s;up=d;(document.fullscreenElement||document.body).appendChild(d)};
+    addEventListener('touchend',e=>{if(window.__ovHand)return;const t=e.target.closest&&e.target.closest('select,input[type=date],input[type=time],input[type=month],input[type=week],input[type=datetime-local]');if(!t)return;if(t.tagName==='SELECT'){e.preventDefault();__ovMenu(t)}else __ovDate(t)},{capture:true,passive:false});
     addEventListener('pointerdown',e=>{if(up&&!up.contains(e.target)&&up.__for!==e.target)shut()},true);
     window.__ovDate=f=>{const t=f.type,p=f.placeholder,l={date:'YYYY-MM-DD',month:'YYYY-MM',time:'HH:MM',week:'YYYY-W00','datetime-local':'YYYY-MM-DDTHH:MM'}[t];if(!l)return;const v=f.value;f.type='text';f.value=v;f.placeholder=l;f.addEventListener('blur',()=>{const w=f.value;f.type=t;f.value=w;f.placeholder=p;f.dispatchEvent(new Event('change',{bubbles:true}))},{once:true})};
     try{const no=(a,b)=>{b&&setTimeout(()=>b({code:1,message:'denied',PERMISSION_DENIED:1,POSITION_UNAVAILABLE:2,TIMEOUT:3}),0);return 0};navigator.geolocation.getCurrentPosition=no;navigator.geolocation.watchPosition=no}catch(_){}window.print=()=>{}})()
@@ -98,7 +103,8 @@ import Metal
     private static let pad = "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1", desk = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
     /// video and game sites that want the computer version of a browser
     private static let bigSites = ["netflix.com", "hulu.com", "disneyplus.com", "max.com", "hbomax.com", "peacocktv.com", "paramountplus.com", "primevideo.com", "amazon.com", "crunchyroll.com"]
-    private static func wants(_ u: URL?) -> String { let h = u?.host ?? ""; return bigSites.contains { h == $0 || h.hasSuffix("." + $0) } ? desk : pad }
+    private static let computers = ["snapchat.com", "web.whatsapp.com", "messenger.com", "web.telegram.org"]
+    private static func wants(_ u: URL?) -> String { let h = u?.host ?? ""; return (bigSites + computers).contains { h == $0 || h.hasSuffix("." + $0) } ? desk : pad }
     private static let games = ["xbox.com", "geforcenow.com", "luna.amazon.com"]
     /// a cloud game is open, so a controller belongs to it
     var gaming: Bool { guard !home, let u = web.url, let h = u.host else { return false }; return Browser.games.contains { h == $0 || h.hasSuffix("." + $0) } && (!h.hasSuffix("xbox.com") || u.path.contains("/play")) }
@@ -120,12 +126,18 @@ import Metal
     addEventListener('message',e=>{if(!e.data||typeof e.data.__ovFill!=='boolean')return;for(const f of d.querySelectorAll('iframe'))if(f.contentWindow===e.source){e.data.__ovFill?go.call(f):on===f&&out()}})})()
     """
     // MARK: text size
-    /// Words on a page are small for a phone this close to your eyes, so pages start out bigger. Each site remembers what you chose
-    private static let sizes: [Double] = [1, 1.25, 1.5, 1.75]
-    private func sized(_ w: WKWebView, _ u: URL?) { let h = Browser.plainHost(u), z = (UserDefaults.standard.dictionary(forKey: "pageSizes") as? [String: Double])?[h] ?? ((Browser.games + Browser.bigSites).contains { h == $0 || h.hasSuffix("." + $0) } ? 1 : 1.25); if abs(w.pageZoom - z) > 0.01 { w.pageZoom = z } }
+    /// Words on a page are small for a phone this close to your eyes, so pages start out bigger: the page is laid out a little narrower and shown at the same size. Each site remembers what you chose
+    private static let sizes: [Double] = [1, 1.2, 1.4, 1.7, 2]
+    private(set) var zoom = 1.4
+    private func sizeFor(_ u: URL?) -> Double { let h = Browser.plainHost(u); return (UserDefaults.standard.dictionary(forKey: "pageSizes") as? [String: Double])?[h] ?? ((Browser.games + Browser.bigSites).contains { h == $0 || h.hasSuffix("." + $0) } ? 1 : 1.4) }
+    private func sized() { let z = sizeFor(web.url); if abs(z - zoom) > 0.01 { zoom = z; lay() } }
     func bigger() -> Int {
-        let now = Double(web.pageZoom), z: Double = Browser.sizes.first(where: { $0 > now + 0.01 }) ?? 1; web.pageZoom = CGFloat(z)
+        let was = zoom, z = Browser.sizes.first(where: { $0 > was + 0.01 }) ?? 1; zoom = z; lay()
         var all = UserDefaults.standard.dictionary(forKey: "pageSizes") as? [String: Double] ?? [:]; all[Browser.plainHost(web.url)] = z; UserDefaults.standard.set(all, forKey: "pageSizes"); return Int(z * 100)
+    }
+    private func lay() {
+        now = CGSize(width: (Browser.size.width * shape.0 / CGFloat(zoom)).rounded(), height: (Browser.size.height * shape.1 / CGFloat(zoom)).rounded()); last = 0
+        if inHand { return }; deck.bounds = CGRect(origin: .zero, size: now); if deck.transform == .identity { deck.frame = CGRect(origin: .zero, size: now) }
     }
     // MARK: what you had open
     /// only the main browser keeps a list. It stays on this phone
@@ -150,6 +162,7 @@ import Metal
     func turn(to i: Int) {
         guard tabs.indices.contains(i) else { return }
         at = i; texture = nil; total = 0; shownAt = 0; slides = false; inside = nil; for (n, w) in tabs.enumerated() { w.isHidden = n != i; w.setAllMediaPlaybackSuspended(n != i) {} }   // a tab you left goes quiet
+        sized()
     }
     func close(_ i: Int) {
         guard tabs.indices.contains(i) else { return }
@@ -261,16 +274,20 @@ import Metal
         if deep == 0 { DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [weak self] in self?.looksLikeSignIn(w) } }
     }
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
+        if m.name == "login" { sawLogin(m); return }
         if m.body as? String == "file" { onNote?("iphone.and.arrow.forward", "Pick files with your phone in your hand", "Press the three dots, then the person."); return }
         guard !m.frameInfo.isMainFrame, let w = m.webView, let s = m.body as? String, let u = URL(string: s) else { return }
         frames[ObjectIdentifier(w), default: []].append((m.frameInfo, u)); if frames[ObjectIdentifier(w)]!.count > 80 { frames[ObjectIdentifier(w)]!.removeFirst(30) }
     }
-    /// Only looks at whether a password box is showing. Nothing you type is ever read.
+    /// Only looks at whether a password box is showing.
     private func looksLikeSignIn(_ w: WKWebView) {
         guard w === web, !home, let u = w.url else { return }
         let h = u.host ?? "", known = ["accounts.google.com", "appleid.apple.com", "login.live.com", "login.microsoftonline.com"].contains(h)
         w.evaluateJavaScript("[...document.querySelectorAll('input[type=password],input[autocomplete~=one-time-code]')].some(e=>{const r=e.getBoundingClientRect();return r.width>40&&r.height>10&&getComputedStyle(e).visibility!=='hidden'})") { [weak self] v, _ in
-            guard let self, w === self.web else { return }; self.onSignIn?(known || v as? Bool == true, self.address, false)
+            guard let self, w === self.web else { return }; let box = v as? Bool == true
+            if let f = self.filling, f.0 == self.loginHost, CACurrentMediaTime() < f.2, box { self.fill(f.1); return }
+            if !box, self.fresh != nil { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.offerToKeep() } }
+            self.onSignIn?(known || box, self.address, false)
         }
     }
     // MARK: scrolling
@@ -389,7 +406,7 @@ import Metal
     }
     func download(_ d: WKDownload, didFailWithError e: Error, resumeData: Data?) { saving[ObjectIdentifier(d)] = nil; onNote?("arrow.down.circle", "The download stopped", e.localizedDescription) }
     func downloadDidFinish(_ d: WKDownload) { if let u = saving.removeValue(forKey: ObjectIdentifier(d)) { onFile?(u) } }
-    func webView(_ w: WKWebView, didCommit n: WKNavigation!) { sized(w, w.url); frames[ObjectIdentifier(w)] = []; if w === web { inside = nil }; onChange?() }
+    func webView(_ w: WKWebView, didCommit n: WKNavigation!) { frames[ObjectIdentifier(w)] = []; if w === web { inside = nil; sized() }; onChange?() }
     /// A link or sign-in that wants its own window gets its own tab, but only right after you touched the page.
     func webView(_ w: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures f: WKWindowFeatures) -> WKWebView? {
         guard w === web, CACurrentMediaTime() - used < 2.5 else { return nil }
