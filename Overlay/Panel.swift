@@ -28,6 +28,14 @@ final class Panel {
     var stale = false
     /// its bar only comes out when you look for it. A tool bar is tucked away until you reach for it
     var edgeAt = -10.0, wakeAt = -10.0, openedAt = -10.0, tucked = false
+    /// a small card beside your window
+    var card = false
+    /// a widget
+    var small = false
+    /// a light in your room
+    var lamp = false
+    /// which edge or corner your dot is on, in the window's own measure
+    var gripAt = V2(1, -1)
     /// unfolding from the hello
     var unfoldAt: Double?
     /// in your hand
@@ -35,7 +43,7 @@ final class Panel {
     /// a living sky behind it, and the part of the window it fills (centre and size in metres, 0 for all of it)
     var sky: V4?, skyDay: Float = 1, skyIn = V4(0, 0, 0, 0)
     /// screens can wrap around you
-    var canCurve: Bool { ["web", "claude", "laptop", "film", "weather", "watch", "music"].contains(id) }
+    var canCurve: Bool { ["web", "claude", "laptop", "film", "weather", "watch", "music", "apps"].contains(id) }
     /// a small spring when it opens
     var pop: Float = 0.86, popSpeed: Float = 0
     var paint: ((Pen) -> Void)?
@@ -51,14 +59,17 @@ final class Panel {
     }
     /// the wall it is stuck to, where on that wall, and its size before
     var wall: UUID?, onWall = V3(0, 0, 0), up = V3(0, 1, 0), freeScale: Float = 1, freeDist: Float = 1.25
-    var model: M4 { M4(at: shownPos, facing: facing, up: up) }
+    /// Windows stand upright and only lean a little toward you when they're high or low
+    var model: M4 { M4(at: shownPos, facing: wall == nil && parent == nil && !isDock ? V3(facing.x, shownPos.y + (facing.y - shownPos.y) * 0.45, facing.z) : facing, up: up) }
+    /// the smallest it can be and still work
+    var least: V2 { ["web", "claude", "laptop"].contains(id) ? V2(0.5, 0.3) : small ? V2(0.14, 0.14) : V2(0.22, 0.15) }
     func up0(_ m: M4) -> V3 { V3(m.columns.1.x, m.columns.1.y, m.columns.1.z) }
     /// has a bar to hold it by
     var barred: Bool { !isDock && parent == nil && id != "caption" && id != "banner" && id != "score" }
     var pxPerMetre: Float { px / w0 }
 
     func repaint(_ s: Settings) {
-        stale = false; guard let c = canvas, let paint else { return }; c.fine = id == "keys" || id == "lens" ? 1 : 0.82
+        stale = false; guard let c = canvas, let paint else { return }; c.fine = id == "keys" || id == "lens" || card || small || id == "home" || id == "apps" ? 1 : 0.82
         // the palm panel is always readable, whatever you did to the colors and sizes
         var s = s; if id == "center" { s.textColor = 0; s.buttonColor = 0; s.font = 0; s.buttonFill = 0; if s.accentColor == 10 { s.accentColor = 6 } }
         let pw = Int(w * pxPerMetre), ph = Int(h * pxPerMetre)

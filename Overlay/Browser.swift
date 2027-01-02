@@ -6,6 +6,9 @@ import Metal
 @MainActor final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandler {
     /// holds the tabs. Only the one you're on is showing
     let deck = UIView(frame: CGRect(origin: .zero, size: Browser.size))
+    /// the page's size now. It follows the window
+    private(set) var now = Browser.size
+    func fit(_ w: Float, _ h: Float) { now = CGSize(width: (Browser.size.width * CGFloat(w)).rounded(), height: (Browser.size.height * CGFloat(h)).rounded()); deck.bounds = CGRect(origin: .zero, size: now); if deck.transform == .identity { deck.frame = CGRect(origin: .zero, size: now) }; last = 0 }
     private(set) var tabs: [WKWebView] = [], at = 0
     var web: WKWebView { tabs[at] }
     /// the start page is up
@@ -32,7 +35,7 @@ import Metal
     /// when you last touched the page, so it's copied quickly while you use it and gently while you read
     private var used = 0.0
     /// games and video need every picture
-    var live: Bool { let h = web.url?.host ?? ""; return ["youtube.com", "xbox.com", "geforcenow.com", "luna.amazon.com", "twitch.tv", "netflix.com"].contains { h.hasSuffix($0) } }
+    var live: Bool { let h = web.url?.host ?? ""; return (["youtube.com", "xbox.com", "geforcenow.com", "luna.amazon.com", "twitch.tv", "kick.com", "vimeo.com", "archive.org", "pbs.org", "plex.tv"] + Browser.bigSites).contains { h == $0 || h.hasSuffix("." + $0) } }
     nonisolated static let size = CGSize(width: 1180, height: 700)
     static let start: [(String, String, String)] = [("Google", "magnifyingglass", "https://www.google.com"), ("YouTube", "play.rectangle", "https://m.youtube.com"), ("Gmail", "envelope", "https://mail.google.com"), ("Calendar", "calendar", "https://calendar.google.com"), ("Docs", "doc.text", "https://docs.google.com"), ("Notion", "square.grid.2x2", "https://www.notion.so"), ("GitHub", "chevron.left.forwardslash.chevron.right", "https://github.com"), ("Pinterest", "pin", "https://www.pinterest.com"), ("Discord", "bubble.left.and.bubble.right", "https://discord.com/app"), ("Instagram", "camera", "https://www.instagram.com")]
 
@@ -48,6 +51,7 @@ import Metal
         plain.userContentController.add(self, contentWorld: .defaultClient, name: "frame")
         // game sites only start full screen, which on an iPhone means from a Home Screen icon. This browser is already full screen, so tell them that
         plain.userContentController.addUserScript(WKUserScript(source: Browser.fullScreen, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
+        plain.userContentController.addUserScript(WKUserScript(source: Browser.player, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page))
         add(plain)
     }
     private static let fullScreen = """
@@ -55,12 +59,18 @@ import Metal
     try{Object.defineProperty(Navigator.prototype,'standalone',{configurable:true,get:()=>true})}catch(_){}
     const real=window.matchMedia.bind(window);window.matchMedia=q=>{const m=real(q),d=/display-mode:\\s*([a-z-]+)/.exec(q||'');if(d){const on=d[1]==='standalone'||d[1]==='fullscreen';try{Object.defineProperty(m,'matches',{configurable:true,get:()=>on})}catch(_){}}return m}})()
     """
+    private static let pad = "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1", desk = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
+    /// video and game sites that want the computer version of a browser
+    private static let bigSites = ["netflix.com", "hulu.com", "disneyplus.com", "max.com", "hbomax.com", "peacocktv.com", "paramountplus.com", "primevideo.com", "crunchyroll.com", "pluto.tv", "tubitv.com"]
+    private static func wants(_ u: URL?) -> String { let h = u?.host ?? ""; return bigSites.contains { h == $0 || h.hasSuffix("." + $0) } ? desk : pad }
+    /// this phone has the newer kind of video streaming under another name. Players that only know the old name get pointed to it
+    private static let player = "(()=>{if(window.MediaSource||!window.ManagedMediaSource)return;window.MediaSource=window.ManagedMediaSource;const c=document.createElement.bind(document);document.createElement=(t,o)=>{const e=c(t,o);if(String(t).toLowerCase()==='video')e.disableRemotePlayback=true;return e}})()"
     // MARK: tabs
     @discardableResult private func add(_ c: WKWebViewConfiguration) -> WKWebView {
         if tabs.count > 4, let i = tabs.indices.first(where: { $0 != at }) { close(i) }   // five at once is plenty for a phone
-        let w = WKWebView(frame: deck.bounds, configuration: c)
+        let w = Page(frame: deck.bounds, configuration: c); w.scrollView.contentInsetAdjustmentBehavior = .never
         w.autoresizingMask = [.flexibleWidth, .flexibleHeight]; w.navigationDelegate = self; w.uiDelegate = self
-        w.customUserAgent = "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+        w.customUserAgent = Browser.pad
         deck.addSubview(w); tabs.append(w); turn(to: tabs.count - 1); return w
     }
     func turn(to i: Int) {
@@ -81,7 +91,7 @@ import Metal
         home = false
         if let i = tabs.firstIndex(where: { Browser.plainHost($0.url) == Browser.plainHost(u) && (u.path.count < 2 || $0.url?.path.hasPrefix(u.path) == true) }) { turn(to: i); onChange?(); return }
         if web.url != nil { add(plain) }
-        web.load(URLRequest(url: u)); onChange?()
+        web.customUserAgent = Browser.wants(u); web.load(URLRequest(url: u)); onChange?()
     }
     func name(_ i: Int) -> String { let w = tabs[i]; return w.title.flatMap { $0.isEmpty ? nil : $0 } ?? Browser.plainHost(w.url) }
     /// One press goes back one page. If a site sends you straight back where you were, the next press jumps over it.
@@ -108,7 +118,7 @@ import Metal
         }
         guard let u else { return }
         if home, web.url != nil { add(plain) }   // starting from the start page never throws away what you had open
-        home = false; web.load(URLRequest(url: u)); onChange?()
+        home = false; web.customUserAgent = Browser.wants(u); web.load(URLRequest(url: u)); onChange?()
     }
     /// Copies the page to the window. Only the snapshot itself happens here. The rest is done off to the side, so your hands stay smooth.
     func copy(now: Double) {
@@ -116,7 +126,7 @@ import Metal
         guard !busy, !home, web.url != nil, now - last > wait else { return }
         busy = true; last = now
         let c = WKSnapshotConfiguration(); c.afterScreenUpdates = false
-        c.snapshotWidth = NSNumber(value: 1600 / Double(max(1, web.traitCollection.displayScale)))
+        c.snapshotWidth = NSNumber(value: min(2048, 1600 * self.now.width / Browser.size.width) / Double(max(1, web.traitCollection.displayScale)))
         let w = web, from = total
         w.takeSnapshot(with: c) { [weak self] i, _ in
             guard let self, let g = i?.cgImage else { self?.busy = false; return }
@@ -127,7 +137,14 @@ import Metal
     private func run(_ js: String) { web.evaluateJavaScript(js, completionHandler: nil) }
     /// into whichever part of the page you last touched
     private func runInside(_ js: String) { if let f = inside { web.evaluateJavaScript(js + ";0", in: f, in: .page) { _ in } } else { run(js) } }
-    func tap(_ u: V2) { used = CACurrentMediaTime(); inside = nil; press("\(u.x)*innerWidth", "\(u.y)*innerHeight", nil, 0) }
+    func tap(_ u: V2) {
+        used = CACurrentMediaTime(); inside = nil
+        // video and games only trust a real touch. Sign-in and typing boxes still go the other way, so they're noticed
+        if live, RealTap(web, CGPoint(x: CGFloat(u.x) * web.bounds.width, y: CGFloat(u.y) * web.bounds.height)) { let w = web; DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in self?.lookForField(w) }; DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [weak self] in self?.looksLikeSignIn(w) }; return }
+        script(u)
+    }
+    private func lookForField(_ w: WKWebView) { w.evaluateJavaScript("(()=>{const e=document.activeElement;return !!e&&(e.isContentEditable||/^(INPUT|TEXTAREA)$/.test(e.tagName))})()") { [weak self] v, _ in if let self, w === self.web, v as? Bool == true { self.onField?() } } }
+    private func script(_ u: V2) { press("\(u.x)*innerWidth", "\(u.y)*innerHeight", nil, 0) }
     /// Presses what's there. When that's a page inside the page, goes in and presses there, which is how most sign-in buttons work.
     private func press(_ x: String, _ y: String, _ f: WKFrameInfo?, _ deep: Int) {
         let w = web, js = """
@@ -239,6 +256,9 @@ import Metal
         let n = add(c); opener[ObjectIdentifier(n)] = w; home = false; onChange?(); return n
     }
 }
+
+/// A page that fills its whole window. Without this the phone keeps room for its own camera cutout, which left a white strip at the side
+final class Page: WKWebView { override var safeAreaInsets: UIEdgeInsets { .zero } }
 
 /// Turns page pictures into textures on its own queue, taking turns between two so you never see one half drawn.
 final class PageCopy {

@@ -19,7 +19,7 @@ extension Stage {
     /// The word writes itself in glass, draws together into one thin line, and the line unfolds into your home screen. A pinch skips ahead.
     func hello(_ out: inout [Quad], _ now: Double) {
         guard let t0 = helloAt else { gfx.roomLevel = cinemaOn && set.place == 3 ? 0.1 : 1; return }
-        let t = Float(now - t0), write: Float = knows ? 1.75 : 2.3, hold = write + (knows ? 0.3 : 0.6), end = hold + 0.5
+        let t = Float(now - t0), write: Float = knows ? 1.3 : 2.3, hold = write + (knows ? 0.12 : 0.6), end = hold + 0.5
         gfx.roomLevel = t < hold ? 0.42 : 1
         if t > end || (t > 0.5 && hands.contains { $0.want && now - $0.seen < 0.2 }) { helloAt = nil; arrive(now); return }
         let f = angles(helloFrom.forward), at = head.position + direction(f.yaw, 0.06) * 1.2, go = ramp(t, hold, end), n = clamp((t - 0.25) / (write - 0.25), 0, 1), along = n * n * (3 - 2 * n) * 0.35 + n * 0.65
@@ -112,7 +112,7 @@ extension Stage {
         case 4:
             pick(160, "Aim with", \.aim, ["Fingertips", "Looking", "Trackpad"])
             pick(268, "Camera", \.lens, ["Walk around", "Seated, wider"]) { [weak self] i in self?.change(to: i == 0 ? .walk : .wide) }
-            pick(376, "Bottom bar", \.dock, ["Always", "Look down", "Off"])
+            p.text("Start in", L, 420, 38, .medium); for (i, m) in Stage.modes.enumerated() { let w = (R - 470) / 3; p.button(CGRect(x: 470 + CGFloat(i) * w, y: 376, width: w - 12, height: 88), m.name, on: mode == i, size: 32) { [weak self] in self?.mode = i; UserDefaults.standard.set(i, forKey: "mode"); self?.redraw("home") } }
             say("Walk around pins windows to your room, so you can move past them.", 512); say("Seated shows more at once, but windows turn with you.", 558)
             p.button(CGRect(x: L, y: 600, width: 520, height: 84), set.holdStill ? "Hold still to press: on" : "Hold still to press: off", on: set.holdStill, size: 31) { [weak self] in self?.set.holdStill.toggle() }
             back(); next()
@@ -126,8 +126,8 @@ extension Stage {
             say("Every color and shape can be changed one by one in Settings.", 688); back(); next()
         case 6:
             p.text(triedPalm ? "That's it. Same again closes them." : "Try it. Look at your open palm, then pinch.", L, 196, 42, .medium, triedPalm ? p.accent : p.ink, max: R - L)
-            say("That opens your controls. They stay where they open until you close them.", 258)
-            for (i, l) in [("Pinch and drag a window", "move it from anywhere"), ("Pull a corner", "change its size"), ("The square beside the bar", "lay it flat on a wall"), ("Look just under a window", "its buttons come out")].enumerated() { let y = 350 + CGFloat(i) * 82; p.text(l.0, L, y, 36, .medium); p.text(l.1, R, y, 33, .regular, p.soft, align: 2) }
+            say("That takes you home. Turn your hand over and pinch for your controls.", 258)
+            for (i, l) in [("Pinch and drag a window", "move it from anywhere"), ("Pull any edge or corner", "stretch it that way"), ("The square beside the bar", "lay it flat on a wall"), ("Look just under a window", "its buttons come out")].enumerated() { let y = 350 + CGFloat(i) * 82; p.text(l.0, L, y, 36, .medium); p.text(l.1, R, y, 33, .regular, p.soft, align: 2) }
             back(); next()
         default:
             p.text("It's all saved on this phone.", L, 230, 42, .medium); say("Next time it checks with you first, so you won't redo this.", 310); say("Change anything in Settings, More, Run setup again.", 358)

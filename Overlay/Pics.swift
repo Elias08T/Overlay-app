@@ -33,20 +33,24 @@ import UIKit
     func icon(_ site: String, _ then: @escaping () -> Void) -> UIImage? {
         guard let h = URL(string: site)?.host else { return nil }
         let known = WebApp.all.contains { $0.url.contains("//" + h) } || Browser.start.contains { $0.2.contains("//" + h) } || h.hasSuffix("netflix.com")
-        for u in [better[h], "https://\(h)/apple-touch-icon.png", "https://\(h)/apple-touch-icon-precomposed.png", known ? "https://www.google.com/s2/favicons?sz=128&domain=\(h)" : nil].compactMap({ $0 }) where !bad.contains(u) {
+        for u in [Pics.fixed[h], better[h], "https://\(h)/apple-touch-icon.png", "https://\(h)/apple-touch-icon-precomposed.png", known ? "https://www.google.com/s2/favicons?sz=128&domain=\(h)" : nil].compactMap({ $0 }) where !bad.contains(u) {
             guard let i = get(u, 180, then) else { return nil }
             if i.size.width >= (u.contains("s2/favicons") ? 32 : 56) { return i }; bad.insert(u)
         }
         return nil
     }
+    /// Google's apps all share one icon unless you ask for each by name
+    private static let fixed: [String: String] = ["mail.google.com": "gmail", "calendar.google.com": "calendar", "docs.google.com": "docs", "drive.google.com": "drive"].mapValues { "https://ssl.gstatic.com/images/branding/product/2x/\($0)_2020q4_48dp.png" }
     func learn(_ host: String, _ u: String) { if better[host] != u, u.hasPrefix("https://") { better[host] = u; if better.count < 300 { UserDefaults.standard.set(better, forKey: "icons") } } }
 }
 
 extension Pen {
     /// an app icon for a site: its own picture, or its letter until that arrives
     @MainActor func site(_ r: CGRect, _ name: String, _ url: String, _ a: UInt32, _ b: UInt32, _ then: @escaping () -> Void) {
-        let p = rounded(r, r.width * 0.26), i = Pics.all.icon(url, then); c.saveGState(); p.addClip()
-        if let i { UIColor.white.setFill(); p.fill(); i.draw(in: r) }
+        let p = iconPath(r), i = Pics.all.icon(url, then)
+        if s.iconStyle > 0 { plate(r, RGB(hex: a), RGB(hex: b)); if let i { let q = r.insetBy(dx: r.width * 0.2, dy: r.width * 0.2); c.saveGState(); rounded(q, q.width * 0.2).addClip(); i.draw(in: q); c.restoreGState() } else { text(String(name.prefix(1)), r.midX, r.midY, r.width * 0.5, .semibold, .white, align: 1) }; return }
+        c.saveGState(); p.addClip()
+        if let i { UIColor.white.setFill(); p.fill(); i.draw(in: url.contains("google.com") ? r.insetBy(dx: r.width * 0.16, dy: r.width * 0.16) : r) }
         else if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [RGB(hex: a).ui().cgColor, RGB(hex: b).ui().cgColor] as CFArray, locations: [0, 1]) { c.drawLinearGradient(g, start: CGPoint(x: r.midX, y: r.minY), end: CGPoint(x: r.midX, y: r.maxY), options: []) }
         c.restoreGState(); if i == nil { text(String(name.prefix(1)), r.midX, r.midY, r.width * 0.5, .semibold, .white, align: 1) }
     }
@@ -59,8 +63,8 @@ extension Pen {
         return y + CGFloat(lines.count) * size * 1.32
     }
     /// a row of choices in one shape, with a bright pill on the one you're on
-    func choices(_ r: CGRect, _ all: [String], _ at: Int, size: CGFloat = 29, _ pick: @escaping (Int) -> Void) {
-        card(r, r.height / 2, 0.8); let w = (r.width - 12) / CGFloat(all.count)
+    func choices(_ r: CGRect, _ all: [String], _ at: Int, size: CGFloat = 29, bare: Bool = false, _ pick: @escaping (Int) -> Void) {
+        if !bare { card(r, r.height / 2, 0.8) }; let w = (r.width - 12) / CGFloat(all.count)
         for (i, t) in all.enumerated() {
             let q = CGRect(x: r.minX + 6 + CGFloat(i) * w, y: r.minY + 6, width: w, height: r.height - 12)
             if i == at { UIColor(white: 1, alpha: 0.94).setFill(); rounded(q, q.height / 2).fill() }

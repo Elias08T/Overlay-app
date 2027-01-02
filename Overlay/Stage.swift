@@ -1,6 +1,7 @@
 import GameController
 import UIKit
 import MetalKit
+import MediaPlayer
 import AVFoundation
 import PhotosUI
 import UniformTypeIdentifiers
@@ -17,7 +18,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
     var padSeen = -10.0, padHeld = [false, false, false, false], padPlays = false
     var panels: [Panel] = [], by: [String: Panel] = [:]
     var browser: Browser!, claude: Browser!, laptop: Laptop!, day = Day()
-    let voice = Voice(), sound = Ticks()
+    let voice = Voice(), sound = Ticks(), speaker = Speaker(), pair = EyePair(frame: .zero)
     var split = false, ready = false
     var head = M4(at: V3(0, 0, 0)), last = 0.0, fps: Float = 60, handLag: Float = 0
     // notes and typing
@@ -26,7 +27,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
     // clock
     var timerEnds: Double?, timerLength = 300.0
     // settings window
-    var page = 0, saving = false, pick = 0
+    var page = -1, deep = false, saving = false, pick = 0
     // photos and video
     var photos: [URL] = [], photoAt = 0, photoThumb: UIImage?, around = false
     let player = AVPlayer(); var playerOut: AVPlayerItemVideoOutput?, playerTex: (MTLTexture, CVMetalTexture)?
@@ -42,6 +43,9 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
     var tuneTab = 0, tuneRow = 0, tuneSlide: Float = 0, tuneDrag: Double?, tuneDragAt = 0.0, watchTab = 0, watchRow = 0, watchOn: Show?, watchFor = ""
     // the home screen and the bar beside your window
     var frontId = "", railAt: Double?, railLeft = -10.0, emptyAt: Double?, homeComes = true
+    var mode = UserDefaults.standard.integer(forKey: "mode"), direct = false, glowOrb: Float = 0, orbLevel: Float = 0, ballAt = V3(0, -0.3, -1), ballMoves = false, typedAt = -10.0, pillFade: Float = 0, pillAt = V3(0, 0, -1), pillDrawn = "", gridSince: Double?
+    var lampColor = (UserDefaults.standard.array(forKey: "lamps") as? [Int]) ?? [0, 4, 5, 3], taping = false, airSince: Double?, toolsAt: Double?, loudFrom: Float?, wristAt = V3(0, -0.2, -1)
+    let volumeView = MPVolumeView(frame: CGRect(x: -400, y: -400, width: 200, height: 40))
     var homePage = 0, storePage = 0, trimApps = false, myApps = WebApp.saved()
     // signing in with the phone out
     var signing: Browser?, signView: SignIn?, signAsked: [String: Double] = [:], signTimer: Timer?, backAt: Double?
@@ -59,7 +63,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
     let speller = UITextChecker()
     // palm menu
     var chipAt = [V3](repeating: V3(0, 0, -1), count: 4), chipFade: Float = 0
-    var arc: Canvas!, wallArt: Canvas!, orb: Canvas!
+    var arc: Canvas!, wallArt: Canvas!, orb: Canvas!, pill: Canvas!, cog: Canvas!
     // lens switching
     var dim: Float = 0, lensBlack = 0.0
     var shade: UIView?
@@ -79,10 +83,11 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
         guard let g = Renderer(view: mtk) else { info.text = "This phone can't run the graphics."; return }
         gfx = g
         browser = Browser(device: g.device, queue: g.queue); claude = Browser(device: g.device, queue: g.queue); laptop = Laptop(device: g.device, queue: g.queue)
-        view.addSubview(claude.deck); view.addSubview(browser.deck); view.addSubview(mtk)
+        pair.frame = view.bounds; pair.autoresizingMask = [.flexibleWidth, .flexibleHeight]; pair.box.frame = view.bounds
+        view.addSubview(volumeView); view.addSubview(claude.deck); view.addSubview(pair); pair.box.insertSubview(browser.deck, at: 0); view.addSubview(mtk)
         mtk.delegate = self; mtk.preferredFramesPerSecond = 60; mtk.contentScaleFactor = UIScreen.main.scale
         (mtk.layer as? CAMetalLayer)?.maximumDrawableCount = 2   // the newest picture, not one waiting in line
-        arc = Canvas(device: g.device, queue: g.queue); wallArt = Canvas(device: g.device, queue: g.queue); orb = Canvas(device: g.device, queue: g.queue)
+        arc = Canvas(device: g.device, queue: g.queue); wallArt = Canvas(device: g.device, queue: g.queue); orb = Canvas(device: g.device, queue: g.queue); pill = Canvas(device: g.device, queue: g.queue); cog = Canvas(device: g.device, queue: g.queue); camera.look = set.picture; camera.offBy = set.cameraOff / 10; speaker.onEnd = { [weak self] in DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self?.voice.deaf = false } }
         camera.startGrain(set.seenGrain); camera.wantHDR = set.hdr; build(); listenForPads(); loadInk(); drawChips(); loadPhotos(); start()
         browser.onChange = { [weak self] in guard let self, let w = self.by["web"] else { return }; w.isMedia = !self.browser.home; self.redraw("web"); self.redraw("webbar"); self.redraw("keys") }
         claude.home = false
@@ -152,7 +157,9 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
 
     // MARK: windows
     func add(_ p: Panel, _ paint: ((Pen) -> Void)? = nil) { p.paint = paint; if paint != nil { p.canvas = Canvas(device: gfx.device, queue: gfx.queue) }; panels.append(p); by[p.id] = p }
-    func redraw(_ id: String) { if let p = by[id], p.open || p.isDock { p.stale = true } }
+    func redraw(_ id: String) {
+        if id == "home" { for c in Stage.cards { by[c]?.stale = true }; for w in Stage.widgets { by[w.id]?.stale = true }; by["apps"]?.stale = true }
+        if let p = by[id], p.open || p.isDock { p.stale = true } }
     func redrawAll() { for p in panels where p.open || p.isDock { p.stale = true } }
     /// Draws what changed, and stops before it would cost you a smooth picture. Anything left waits for the next one
     private func paintStale() {
@@ -169,25 +176,15 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
         if v { touched(p) } else if id != "home", id != "center", p.parent == nil { emptyAt = CACurrentMediaTime() }
         redraw("dock"); redraw("rail"); if p.parent == nil { sound.pan = clamp(wrap(angles(head.forward).yaw - angles(simd_normalize(p.pos - head.position)).yaw) * 1.1, -0.7, 0.7); tick(v ? .open : .close) }; saveWindows()
     }
-    /// puts a window in front of where you face now, beside the others instead of on top of them
+    /// Puts a window in front of where you face now. What's already there moves aside for an app, and small things find their own empty spot
     func place(_ p: Panel) {
         guard p.parent == nil else { return }
-        let f = angles(head.forward), fixed = ["banner", "caption", "setup", "center", "keys", "signin", "home"].contains(p.id)
-        let others = panels.filter { $0 !== p && $0.open && !$0.isDock && $0.parent == nil && !["banner", "caption", "center", "keys"].contains($0.id) }
-        func crowd(_ x: Float) -> Float {
-            others.reduce(0) { n, q in
-                let r = q.pos - head.position, a = angles(simd_normalize(r)), d = max(0.3, simd_length(r))
-                let w = (p.w * sizeOf(p) / max(0.01, p.pop) / p.dist + q.w * sizeOf(q) / max(0.01, q.pop) / d) * 0.5, h = (p.h / p.dist + q.h / d) * 0.6
-                let over = max(0, w * 0.92 - abs(wrap(f.yaw + x - a.yaw))); return n + (abs(a.pitch - p.home.y) < h ? over : 0)
-            }
-        }
-        var x = p.home.x
-        if !fixed, crowd(x) > 0.02 { x = ([p.home.x, 0, 0.5, -0.5, 0.8, -0.8, 1.1, -1.1] as [Float]).min { crowd($0) + abs($0) * 0.02 < crowd($1) + abs($1) * 0.02 } ?? x }
-        free(p); p.pos = head.position + direction(f.yaw + x, clamp(p.home.y, -1, 1)) * p.dist; p.shownPos = p.pos; p.facing = head.position; p.pinAt = nil; p.fling = V2(0, 0)
+        let f = angles(head.forward); free(p); p.pos = head.position + direction(f.yaw + (Stage.isMain(p) ? 0 : p.home.x), clamp(p.home.y, -1, 1)) * p.dist; p.shownPos = p.pos; p.facing = head.position; p.pinAt = nil; p.fling = V2(0, 0)
+        if quiet || p.isDock { return }; if Stage.isMain(p) { tidy(p) } else if !["banner", "caption", "setup", "center", "keys", "signin", "score", "lens", "board"].contains(p.id), !p.lamp { slip(p) }
     }
     /// a bar rides along with its window
     func ride(_ c: Panel) {
-        guard let p = c.parent else { return }; if c.side { rideSide(c, p); return }
+        guard let p = c.parent else { return }; if c.side { rideSide(c, p); return }; if c.card { rideCard(c, p); return }
         let m = p.model, k = sizeOf(p), ph = p.h * k, ch = c.h * sizeOf(c)
         c.pos = p.shownPos + p.up0(m) * (ph / 2 + c.lift + ch / 2) + V3(m.columns.2.x, m.columns.2.y, m.columns.2.z) * 0.012
         c.shownPos = c.pos; c.facing = c.pos + V3(m.columns.2.x, m.columns.2.y, m.columns.2.z); c.up = p.up0(m); c.scale = p.id == "model" ? 1 : p.scale
@@ -206,6 +203,8 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
         }
         by["dock"]?.home.x = y; dockAt = head.position; tick(.big)
     }
+    /// the page inside takes the window's new shape, so there's never a strip left over at the side
+    func reshape(_ p: Panel) { if p.id == "web" { browser.fit(p.w / p.w0, p.h / p.h0) } else if p.id == "claude" { claude.fit(p.w / p.w0, p.h / p.h0) } }
     // MARK: real walls
     func free(_ p: Panel) { p.wall = nil; p.up = V3(0, 1, 0) }
     private func wall(_ d: V3) -> (Wall, Float)? {
@@ -234,7 +233,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
     }
     func states() -> [WindowState] {
         let f = angles(head.forward).yaw
-        return panels.filter { $0.open && !$0.isDock && $0.parent == nil && !["fit", "guide", "banner", "setup", "center", "caption", "board", "score", "lens", "play", "signin", "home"].contains($0.id) }.map { p in
+        return panels.filter { $0.open && !$0.isDock && $0.parent == nil && !["fit", "guide", "banner", "setup", "center", "caption", "board", "score", "lens", "play", "signin", "home", "apps"].contains($0.id) }.map { p in
             let r = p.pos - head.position, a = angles(simd_normalize(r))
             return WindowState(id: p.id, x: p.wall == nil ? simd_length(r) : p.freeDist, y: 0, z: 0, yaw: wrap(a.yaw - f), pitch: a.pitch, scale: p.wall == nil ? p.scale : p.freeScale, w: p.w, h: p.h)
         }
@@ -247,8 +246,9 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
             guard let p = by[s.id], p.parent == nil else { continue }
             if !p.fixedShape { p.w = s.w; p.h = s.h }
             if s.id != "model" { p.scale = s.scale }; if !p.open { show(s.id, true) }; free(p)
-            p.pos = head.position + direction(f + s.yaw, s.pitch) * s.x; p.shownPos = p.pos; p.facing = head.position; p.pinAt = nil; p.repaint(set)
+            p.pos = head.position + direction(f + s.yaw, s.pitch) * s.x; p.shownPos = p.pos; p.facing = head.position; p.pinAt = nil; if s.id == "web" || s.id == "claude" { reshape(p) }; p.repaint(set)
         }
+        if let p = w.first.flatMap({ by[$0.id] }) { tidy(p); for q in panels where q.open && q.parent == nil && !q.isDock { q.shownPos = q.pos } }
     }
     func saveWindows() { let now = states(); if ready, by["setup"]?.open != true, let d = try? JSONEncoder().encode(now.isEmpty ? back : now) { UserDefaults.standard.set(d, forKey: "windows") } }
     private var pendingWindows: [WindowState]?
@@ -304,6 +304,8 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
             if let f = words.first, ["open", "show"].contains(f), let n = named(l) { ["hide", "center", "lens", "talk", "around", "show", "all", "rest", "captions", "fix", "cinema"].contains(n) ? act(n) : show(n, true); return }
             if let f = words.first, ["close", "hide"].contains(f), let n = named(l) { show(n, false); return }
         }
+        if asked(l) { return }
+        if words.count <= 3, l.contains("home") { goHome(); return }
         if l.contains("show claude"), words.count <= 6 { showClaude(); return }
         if l.hasPrefix("search for ") || l.hasPrefix("search ") { show("web", true); browser.go(String(t.dropFirst(l.hasPrefix("search for ") ? 11 : 7))); return }
         if by["notes"]!.open || by["keys"]!.open { type(t + " ") }
@@ -332,6 +334,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
     }
     // MARK: typing
     func type(_ t: String) {
+        typedAt = CACurrentMediaTime()
         if t.count == 1, let c = t.first, c.isLetter || c == "'" { word += t } else { word = "" }
         switch typingTo {
         case "web" where by["web"]!.open: browser.type(t)
@@ -567,12 +570,12 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
         if !ready, camera.settled || now - firstShot(now) > 4 { ready = true; dockAt = head.position; by["dock"]?.home.x = angles(head.forward).yaw; if let w = pendingWindows { if helloAt != nil || by["setup"]!.open { savedWindows = w } else { use(w) }; pendingWindows = nil; emptyAt = now } }
         if dirtySettings { dirtySettings = false; set.save() }
         if helloAt == nil, !set.airZoom || handsOff || !drawing(now) { for h in hands { handle(h, now, dt) } }
-        paintStale(); bothPalms(now); checkSum(now); loadSpace(); captionFollows(now); lay(now, dt)
+        paintStale(); bothPalms(now); checkSum(now); loadSpace(); captionFollows(now); layCards(); lay(now, dt); runOrb(now, dt); bothInAir(now); lightUp(); runWrist(now)
         if helloAt == nil { readPad(now, dt) }
         runGame(now, dt); nightTurn(dt); runPlace(now, dt)
         if let t = backAt, now - t > 0.8 { backAt = nil; recenter(); banner("checkmark.circle", "Welcome back", "Right where you left off.") }
         gfx.photoMix += ((around ? 1 : 0) - gfx.photoMix) * min(1, dt * 5)
-        if by["web"]!.open { browser.copy(now: now) }; if by["claude"]!.open { claude.copy(now: now) }
+        if by["web"]!.open, !direct || seconds % 2 == 0 && now - secondAt < 0.05 { browser.copy(now: now) }; if by["claude"]!.open { claude.copy(now: now) }
         pullVideo()
         clockTick += 1; if now - secondAt >= 1 { secondAt = now; seconds += 1; eachSecond(now) }
         if shade?.isHidden != sheet.isHidden { shade?.isHidden = sheet.isHidden }
@@ -580,7 +583,9 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
         gfx.steady = set.steady; if camera.wantHDR != set.hdr { camera.wantHDR = set.hdr; change(to: camera.lensNow) }
         gfx.grain = set.learn ? camera.grain : 0.03
         nameCenter()
-        let q = collect(now)
+        if camera.look != set.picture { camera.look = set.picture; camera.again() }; camera.offBy = set.cameraOff / 10
+        if let t = gridSince, now - t > 300 || now - t > 4 && hands.contains(where: { $0.want && now - $0.seen < 0.2 }) { gridSince = nil; tick(.close) }; gfx.testGrid = gridSince != nil && split
+        let q = collect(now); runDirect()
         gfx.draw(view, shot: s, eye: head.position, quads: q, s: set, split: split, flipped: camera.flipped, keep: [playerTex as Any, rightTex as Any, s.pixels])
     }
     private var first: Double?
@@ -598,13 +603,15 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
         if camera.lost != nil { lostFor += 1 } else if lostFor > 0 {
             let o = panels.filter { $0.open && !$0.isDock && $0.wall == nil && $0.parent == nil }; if lostFor > 2, !o.isEmpty, o.allSatisfy({ simd_length($0.pos - head.position) > 3 }) { recenter() }; lostFor = 0
         }
+        if seconds % 60 == 0, game.part == .off, by["setup"]?.open != true { saveWindows(); if let d = try? JSONEncoder().encode(states()) { UserDefaults.standard.set(d, forKey: "mode\(mode)") } }
+        for w in Stage.widgets where by[w.id]!.open { if w.id != "wphoto", seconds % 20 == 0 || w.id == "wmusic" { redraw(w.id) } }
         if let e = timerEnds, now > e { timerEnds = nil; banner("timer", "Time is up", ""); for i in 0..<3 { DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.28) { self.sound.play(.alarm, volume: 1) } } }
         if now - day.asked > 60 { day.asked = now; if let e = day.soon() { banner("calendar", e.0, e.1) } }
         let b = UIDevice.current.batteryLevel; if b > 0, b <= 0.2, !warned { warned = true; banner("battery.25", "Battery \(Int(b * 100))%", "Good time for a break.") } else if b > 0.3 { warned = false }
         if let t = bannerEnds, now > t { bannerEnds = nil; by["banner"]?.open = false }
         tuneTick(now); if by["home"]!.open || by["weather"]!.open, seconds % 300 == 0 { sky.read() }
         if by["film"]!.open { if now - scrubAt > 0.8 { scrub = nil }; redraw("filmbar"); keepPlace() }; if by["play"]!.open { redraw("play") }
-        redraw("clock"); if by["home"]!.open, Int(Date().timeIntervalSince1970) % 60 < 2 { redraw("home") }; if by["center"]!.open, Int(Date().timeIntervalSince1970) % 60 < 2 { redraw("center") }; if setupStep == 2 { redraw("setup") }; if by["fit"]!.open, page == 3 { redraw("fit") }
+        redraw("clock"); if by["home"]!.open, Int(Date().timeIntervalSince1970) % 60 < 2 { redraw("home") }; if by["center"]!.open, Int(Date().timeIntervalSince1970) % 60 < 2 { redraw("center") }; if setupStep == 2 { redraw("setup") }; if by["fit"]!.open, page == 3, deep { redraw("fit") }
     }
     private func pullVideo() {
         guard by["film"]!.open, let o = playerOut, !pullSpatial() else { return }
@@ -669,16 +676,28 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
             if set.flipBack, k.flips.count >= set.flips * 2 { k.flips = []; recenter() }
             // an open palm turned to your face is its own thing. While it lasts that hand doesn't point or press.
             let flat = min(h.thumbTo[0], h.thumbTo[1]) > 0.5 || k.palm
+            // turn that palm over and the time shows, with your controls behind it
+            let turnedOver = k.sign < 0 && k.drag == nil && !k.pinched && (k.wristFrom != nil || acosf(clamp(simd_dot(k.dir, k.palmDir), -1, 1)) < 0.3)
+            if k.back { k.back = turnedOver && now - k.backAt < 3.5 } else if turnedOver, now - k.palmSeen < 0.9, k.palmSeen > 0 { k.back = true; k.backAt = now; k.touch = -1 }
+            if k.back {
+                k.want = false; k.armed = false; k.count = 0; k.palm = false; let m = min(h.thumbTo[0], h.gap), on = Hand.touches(0.9, set.easyPinch)
+                if m < on, now - k.backAt > 0.3 { if k.wristFrom == nil { k.wristFrom = k.dir; k.wristMoved = 0; loudFrom = loud; tick(.press) }; k.backAt = max(k.backAt, now - 1) } else if m > on * 1.3, k.wristFrom != nil { wristDone(k, now) }
+                if let f = k.wristFrom { let d = wrap(angles(f).yaw - angles(k.dir).yaw); k.wristMoved = max(k.wristMoved, abs(d)); if k.wristMoved > 0.035, let v = loudFrom { loud = v + d * 2.2; pillDrawn = "" } }; continue
+            }
             k.palm = k.sign > 0 && now - k.palmAt > 0.3 && k.drag == nil && !k.pinched && flat && (h.open > 1.35 || (k.palm && h.open > 0.95))
             if k.palm {
+                k.palmSeen = now; k.palmDir = k.dir
                 k.want = false; k.armed = false; k.count = 0
                 let touch = Hand.touches(0.9, set.easyPinch), m = h.thumbTo.enumerated().min { $0.element < $1.element }!, real = h.reach > 0.3 || h.span > 0.3
                 let index = m.offset < 2
-                if m.element < touch, real, k.touch < 0, now - k.palmAt > 0.45 { k.touch = m.offset; if index { toggleCenter() } else if set.shortcuts { tick(.press); act(set.fingers[m.offset]) } }
+                if m.element < touch, real, k.touch < 0, now - k.palmAt > 0.45 { k.touch = m.offset; if index { goHome() } else if set.shortcuts { tick(.press); act(set.fingers[m.offset]) } }
                 else if m.element > touch * 1.4 { k.touch = -1 }
             } else { k.touch = -1 }
         }
     }
+    /// A pinch on your wrist opens the controls. Sliding it changes the volume instead
+    func wristDone(_ k: Hand, _ now: Double) { k.wristFrom = nil; loudFrom = nil; k.back = false; k.palmSeen = -10; k.freeAt = now + 0.5; pillDrawn = ""; if k.wristMoved < 0.035 { toggleCenter() } }
+    func runWrist(_ now: Double) { for h in hands where h.wristFrom != nil && now - h.seen > 0.25 { wristDone(h, now) } }
     /// Where the dot is. At your fingertips, in the middle of your view, or moved like a trackpad.
     private func steer(_ h: Hand, _ now: Double, _ dt: Float) {
         if set.aim == 0 {
@@ -715,10 +734,14 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
             // a 3D file can be any size, so its handles are measured in the room, not in the window
             let g: Float = p.id == "model" ? k : 1, r = l * g, pw = p.w * g, ph = p.h * g, by = -ph / 2 - 0.036
             if p.barred {
-                if p.id != "center", p.id != "setup", abs(r.x - pw / 2 - 0.008) < 0.034, abs(r.y + ph / 2 + 0.008) < 0.034 { part = .corner }
+                let bends = p.id != "center" && p.id != "setup", ax = abs(r.x), ay = abs(r.y)
+                if bends, abs(ax - pw / 2 - 0.008) < 0.034, abs(r.y + ph / 2 + 0.008) < 0.034 { part = .corner; p.gripAt = V2(r.x < 0 ? -1 : 1, -1) }
                 else if p.id != "setup", abs(r.x + 0.1) < 0.03, abs(r.y - by) < 0.032 { part = .close }
                 else if canWall(p), abs(r.x - 0.1) < 0.03, abs(r.y - by) < 0.032 { part = .wall }
                 else if abs(r.x) < 0.07, abs(r.y - by) < 0.032 { part = .bar }
+                // any edge stretches it that way: the sides across, the top and bottom up and down
+                else if bends, p.wall == nil, ax - pw / 2 > -0.004, ax - pw / 2 < 0.03, ay < ph / 2 - 0.03 { part = .side; p.gripAt = V2(r.x < 0 ? -1 : 1, 0) }
+                else if bends, p.wall == nil, ay - ph / 2 > -0.004, ay - ph / 2 < 0.034, ax < pw / 2 - 0.03, r.y > 0 || ax > 0.14 { part = .tall; p.gripAt = V2(0, r.y < 0 ? -1 : 1) }
             }
             if part == nil, abs(l.x) <= p.w / 2, abs(l.y) <= p.h / 2 { part = .body }
             // the air just around a window is a handle too
@@ -733,7 +756,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
     func handle(_ h: Hand, _ now: Double, _ dt: Float) {
         let other = h === hands[0] ? hands[1] : hands[0]
         guard now - h.seen < (h.pinched ? 0.45 : 0.2) else { if h.pinched { letGo(h, now, lost: true) }; h.visible = false; h.drag = nil; h.pinched = false; h.want = false; h.trail = []; return }
-        if h.palm { h.visible = false; if h.pinched { letGo(h, now, lost: true) }; h.pinched = false; h.aimedAt = -10; h.trail = []; return }
+        if h.palm || h.back { h.visible = false; if h.pinched { letGo(h, now, lost: true) }; h.pinched = false; h.aimedAt = -10; h.trail = []; return }
         // a hand that just came into view settles first, so it can't press on its way in
         if h !== pad, !h.pinched, now - h.born < 0.14 { h.visible = false; return }
         let keys = by["keys"]?.open == true
@@ -769,6 +792,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
             if let s {
                 touched(s.panel); let a = angles(h.aim), rel = s.panel.pos - head.position, pa = angles(simd_normalize(rel)), p = s.panel
                 h.drag = Hand.Drag(panel: p, part: s.part, local: s.u, yaw0: a.yaw, pitch0: a.pitch, yaw: a.yaw, pitch: a.pitch, offYaw: wrap(pa.yaw - a.yaw), offPitch: pa.pitch - a.pitch, size0: h.size, dist0: simd_length(rel), scale0: p.scale, since: now, hit: hit)
+                h.drag!.grip = s.local; if s.part.stretches { h.drag!.m0 = p.model; h.drag!.k0 = sizeOf(p); h.drag!.w0 = p.w; h.drag!.h0 = p.h; h.drag!.pos0 = p.pos; h.drag!.facing0 = p.facing }
                 if s.part == .body {
                     if hit?.slide != nil { h.drag!.part = .slide }
                     // keys answer the moment you pinch. Everything else answers when you let go, so the same pinch can pick the window up
@@ -785,10 +809,10 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
             if q.parent != nil { q.wakeAt = now }
         }
         if let s, h.drag == nil {
-            switch s.part { case .body: s.panel.hot = true; case .corner: s.panel.cornerHot = true; case .wall: s.panel.wallHot = true; case .close: s.panel.closeHot = true; default: s.panel.barHot = true }
+            switch s.part { case .body: s.panel.hot = true; case .corner, .side, .tall: s.panel.cornerHot = true; case .wall: s.panel.wallHot = true; case .close: s.panel.closeHot = true; default: s.panel.barHot = true }
             if let b = hit { s.panel.hover = b.rect }
             if s.part == .body { s.panel.onPointer?(s.u, false) }
-        } else if let d = h.drag { if d.part == .bar { d.panel.barHot = true }; if d.part == .corner { d.panel.cornerHot = true }; if d.part == .slide, let b = d.hit { d.panel.hover = b.rect } }
+        } else if let d = h.drag { if d.part == .bar { d.panel.barHot = true }; if d.part.stretches { d.panel.cornerHot = true }; if d.part == .slide, let b = d.hit { d.panel.hover = b.rect } }
         rest(h, s, hit, now)
         if h.drag != nil { pull(h, other, s, now) }
         h.visible = true; h.at = s.map { $0.dist - 0.01 } ?? 1.1
@@ -809,9 +833,9 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
         if d.part == .body { p.onPointer?(d.local, false); if p.onScroll != nil, d.moved > 0.035 { p.fling = d.fling } }
         if d.part == .bar, d.moved > 0.012, p.wall == nil {   // let go while moving and it glides on a little, then settles facing you
             let v = d.fling, s = simd_length(v); if s > 0.7, !lost { let r = p.pos - head.position, q = angles(simd_normalize(r)), m = v / s * min(0.5, s * 0.16); p.pos = head.position + direction(q.yaw + m.x, clamp(q.pitch + m.y, -1, 1.2)) * simd_length(r); p.facing = head.position; p.pinAt = nil }
-            tick(.drop)
+            tick(.drop); tidy(p)
         }
-        if d.part == .corner, set.freeShape, !p.fixedShape { p.stale = true }
+        if d.part.stretches { p.stale = true; reshape(p); p.facing = head.position; tidy(p); saveWindows() }
         if d.part == .slide { redrawAll(); saveWindows() }
         // a hand that left the picture never counts as a press
         guard !lost, d.moved < (d.part == .body && p.onScroll != nil ? 0.035 : 0.07) else { saveWindows(); return }
@@ -827,10 +851,15 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
         guard var d = h.drag else { return }
         let a = angles(h.aim), p = d.panel, dy = wrap(a.yaw - d.yaw), dp = a.pitch - d.pitch
         d.moved = max(d.moved, (powf(wrap(a.yaw - d.yaw0), 2) + powf(a.pitch - d.pitch0, 2)).squareRoot())
-        if let o = other.drag, o.panel === p, [.bar, .corner].contains(d.part), [.bar, .corner].contains(o.part) {
-            // both hands on the frame: pull apart to make it bigger
+        // both hands on one window: it stops being a press or a scroll and becomes a stretch
+        if let o = other.drag, (o.panel.parent ?? o.panel) === (p.parent ?? p), d.part == .body, d.repeatAt == 0, [.body, .bar].contains(o.part), (p.parent ?? p).barred, !["board", "keys"].contains(p.id), h !== pad, other !== pad {
+            if let live = p.onPointer { live(d.local, false) }; d.panel = p.parent ?? p; d.part = .bar; d.hit = nil; d.moved = 1; d.far0 = 0; p.flash = 0; d.grip = land(h.aim, d.panel)?.0 ?? V2(0, 0); d.yaw = a.yaw; d.pitch = a.pitch; h.drag = d; lifted(d.panel); return
+        }
+        if let o = other.drag, o.panel === p, d.part == .bar || d.part == .corner, o.part == .bar || o.part == .corner {
+            // pull apart to make it bigger, together to make it smaller
             if h === hands[0] { let sep = acosf(clamp(simd_dot(h.dir, other.dir), -1, 1)); if d.far0 == 0 { d.far0 = max(0.05, sep); d.scale0 = p.scale }; p.scale = clamp(d.scale0 * sep / d.far0, p.id == "model" ? 0.02 : 0.4, 3) }
-            d.moved = 1
+            // when one hand lets go, the other carries on from here
+            let rel = p.pos - head.position, pa = angles(simd_normalize(rel)); d.offYaw = wrap(pa.yaw - a.yaw); d.offPitch = pa.pitch - a.pitch; d.dist0 = simd_length(rel); d.size0 = h.size; d.far = 1; d.fling = V2(0, 0); d.grip = land(h.aim, p)?.0 ?? d.grip; d.part = .bar; d.moved = 1
         } else if d.part == .slide, let b = d.hit, let go = b.slide, let c = p.canvas, let l = look(h.aim, on: p) {
             let q = V2(l.x / p.w * Float(c.width) / Float(b.rect.width), -l.y / p.h * Float(c.height) / Float(b.rect.height))
             if d.moved > 0.012, let was = d.last { go(q - was); if now - d.painted > 0.05 { d.painted = now; p.repaint(set) } }
@@ -840,21 +869,25 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
         } else if d.part == .body, grabs(p, d, now) {
             // it comes along from right where you took it
             let q = p.parent ?? p, rel = q.pos - head.position, pa = angles(simd_normalize(rel))
-            d.panel = q; d.part = .bar; d.local = V2(0.5, 0.5); d.hit = nil; d.offYaw = wrap(pa.yaw - a.yaw); d.offPitch = pa.pitch - a.pitch; d.dist0 = simd_length(rel); d.scale0 = q.scale; d.size0 = h.size; d.far = 1; d.far0 = 0; d.moved = 1; d.fling = V2(0, 0)
+            d.panel = q; d.part = .bar; d.local = V2(0.5, 0.5); d.hit = nil; d.grip = land(h.aim, q)?.0 ?? V2(0, 0); d.offYaw = wrap(pa.yaw - a.yaw); d.offPitch = pa.pitch - a.pitch; d.dist0 = simd_length(rel); d.scale0 = q.scale; d.size0 = h.size; d.far = 1; d.far0 = 0; d.moved = 1; d.fling = V2(0, 0)
             if let live = p.onPointer { live(d.local, false) }; q.flash = 0; p.flash = 0; lifted(q)
         } else if d.part == .body, p.isPlanet || p.id == "model" { p.spin += dy * -5 }
         else if d.part == .body, let live = p.onPointer { if let s, s.panel === p { d.local = s.u; live(s.u, true) } }
         else if d.part == .body, let scroll = p.onScroll {
             if d.moved > 0.035 { let v = V2(dy * 1.6, dp * 2.4); scroll(v); d.fling += (v - d.fling) * 0.35 }
-        } else if d.part == .corner {
-            let k = sizeOf(p), c = look(h.aim, on: p) ?? V2(p.w / 2, -p.h / 2), lx = abs(c.x), ly = abs(c.y)
-            if p.fixedShape || !set.freeShape {
-                let n = simd_length(c) * k; if d.far0 == 0 { d.far0 = max(0.02, n); d.scale0 = p.scale }
-                p.scale = clamp(d.scale0 * n / d.far0, p.id == "model" ? 0.02 : 0.4, 3); if p.id == "model" { redraw("modelbar") }
-            } else {
-                if d.far0 == 0 { d.far0 = 1; d.offX = p.w / 2 - lx; d.offY = p.h / 2 - ly }
-                p.w = clamp((lx + d.offX) * 2, 0.2, 2.4); p.h = clamp((ly + d.offY) * 2, 0.13, 1.6)
-                if now - d.painted > 0.08 { d.painted = now; p.repaint(set) }
+        } else if d.part.stretches {
+            // The opposite side stays exactly where it is, and what you hold stays under your fingers
+            func spot() -> V2? { let z = V3(d.m0.columns.2.x, d.m0.columns.2.y, d.m0.columns.2.z), o = d.m0.position - head.position, den = simd_dot(z, h.aim); guard den < -0.05 else { return nil }; let q = d.m0.inverse.move(head.position + h.aim * (simd_dot(o, z) / den)); return V2(q.x, q.y) / d.k0 }
+            if let q = spot() {
+                if d.far0 == 0 { d.far0 = 1; d.from = q; d.scale0 = p.scale }
+                let sx: Float = d.part == .tall ? 0 : d.grip.x < 0 ? -1 : 1, sy: Float = d.part == .side ? 0 : d.grip.y < 0 ? -1 : 1, dx = (q.x - d.from.x) * sx, dy = (q.y - d.from.y) * sy; var c = V2(0, 0)
+                if p.fixedShape || !set.freeShape {
+                    let g = 1 + (d.part == .side ? dx / d.w0 : d.part == .tall ? dy / d.h0 : (dx * d.w0 + dy * d.h0) / (d.w0 * d.w0 + d.h0 * d.h0)); p.scale = clamp(d.scale0 * g, p.id == "model" ? 0.02 : 0.4, 3); let r = p.scale / d.scale0 - 1; c = V2(sx * r * d.w0 / 2, sy * r * d.h0 / 2); if p.id == "model" { redraw("modelbar"); c = V2(0, 0) }
+                } else {
+                    if sx != 0 { p.w = clamp(d.w0 + dx, p.least.x, 2.4) }; if sy != 0 { p.h = clamp(d.h0 + dy, p.least.y, 1.6) }; c = V2(sx * (p.w - d.w0) / 2, sy * (p.h - d.h0) / 2)
+                    if now - d.painted > 0.045 { d.painted = now; p.stale = true }
+                }
+                if p.wall == nil { let to = d.m0.move(V3(c.x * d.k0, c.y * d.k0, 0)); p.pos = to; p.shownPos = to; p.facing = d.facing0 + (to - d.pos0); p.pinAt = nil }
             }
             d.moved = 1
         } else if d.part == .bar, d.moved > 0.012 {
@@ -888,7 +921,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
     func look(_ d: V3, on p: Panel) -> V2? { land(d, p)?.0 }
     /// how curved a window is, as 1 over its radius. At 10 every part of it is the same distance from you
     func curveOf(_ p: Panel) -> Float {
-        let q = p.parent ?? p; guard q.canCurve, q.wall == nil, set.curve > 0.2 else { return 0 }
+        let q = p.parent ?? p; guard q.canCurve, q.wall == nil, set.curve > 0.2, !(direct && q.id == "web") else { return 0 }
         return set.curve / 10 / max(0.5, simd_length(q.facing - q.shownPos))
     }
     /// where a look lands on a window, flat or curved, and how far away that is
@@ -929,7 +962,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
         for p in panels {
             let on = p.isDock ? dockOn : p.open && !p.tucked
             p.fade += ((on ? 1 : 0) - p.fade) * (1 - expf(-dt * (on ? 13 : 16)))
-            if p.parent != nil { ride(p) } else { p.shownPos += (p.pos - p.shownPos) * (1 - expf(-dt * (held.contains(p.id) ? 34 : 14))) }
+            if p.parent != nil { ride(p) } else { p.shownPos += (p.pos - p.shownPos) * (1 - expf(-dt * (held.contains(p.id) ? 60 : 13))) }
             // one spring for everything: opens from where you pressed, lifts a little in your hand, and eases away when it closes. It can turn round at any moment
             let rest: Float = on ? (p.held ? 1.035 : 1) : 0.9
             if p.parent != nil { p.pop = 1 } else if !on, p.fade < 0.02 { p.pop = 0.86; p.popSpeed = 0 } else { let h = min(dt, 0.03) / 2; for _ in 0..<2 { p.popSpeed += ((rest - p.pop) * 210 - p.popSpeed * 23) * h; p.pop += p.popSpeed * h } }
@@ -937,7 +970,7 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
             if p.barHot || p.closeHot || p.wallHot { p.edgeAt = now }; let asked = now - p.edgeAt < 0.9 || now - p.openedAt < 2.2 || p.wall != nil && p.hot
             p.cornerGlow += ((p.cornerHot ? 1 : 0) - p.cornerGlow) * (1 - expf(-dt * 14))
             p.closeGlow += ((asked && !p.held ? 1 : 0) - p.closeGlow) * (1 - expf(-dt * (asked ? 12 : 6)))
-            p.flash *= expf(-dt * 7); p.spin += dt * (p.isPlanet || p.id == "portal" ? 0.05 : 0)
+            let pressed = hands.contains { $0.pinched && $0.drag?.panel === p && $0.drag?.part == .body && $0.drag?.hit != nil }; p.flash = pressed ? max(p.flash, 0.7) : p.flash * expf(-dt * 7); p.spin += dt * (p.isPlanet || p.id == "portal" ? 0.05 : 0)
         }
     }
     /// tool bars come out when you reach for their edge, and leave once you're done with them
@@ -947,7 +980,8 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
             switch c.id {
             case "boardbar", "modelbar": on = true
             case "webbar": on = on || browser.home || typingTo == "webbar" && by["keys"]?.open == true || webMore
-            case "rail": on = on && p.id != "home"
+            case "rail": on = true; if p.id != "home" { on = now - c.wakeAt < 1.6 || now - p.openedAt < 2.4 || c.hot }
+            case "cweather", "cnotes", "cmusic", "cnext", "ctabs", "csearch": on = !cardHidden(c)
             case "filmbar": on = on || p.hot || player.rate == 0 || now - scrubAt < 2
             default: break
             }
@@ -967,13 +1001,16 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
             let k = sizeOf(p), m = p.model * M4(scale: k); var u = base(p)
             let front = simd_dot(V3(m.columns.2.x, m.columns.2.y, m.columns.2.z), head.position - p.shownPos) > 0
             func part(_ x: Float, _ y: Float, _ z: Float) -> M4 { m * M4(at: V3(x, y, z)) }
+            if p.lamp {
+                u.size = V4(p.w * 2.6, p.h * 2.6, 0, 13); let c = Stage.bulbs[lampColor[Int(String(p.id.last!)) ?? 0] % Stage.bulbs.count].1; u.color = V4(c.r, c.g, c.b, 0); out.append(Quad(u: u, model: m, tex: nil)); bars(p, m, front, base, &out); rest(p); continue
+            }
             if p.isPlanet {
                 u.size = V4(p.w, p.h, 0, 5); space(&u, p, now); u.more.w = p.w * (Stage.planets[planetAt].4 ? 0.205 : 0.44)
                 out.append(Quad(u: u, model: m, tex: nil))
             } else {
                 let shine = set.glow > 0.1 && p.canCurve && p.isMedia && (p.id == "film" || cinemaOn && p.id == cinemaId) ? media(p) : nil, edge: Float = shine != nil ? 1.1 : 0.3
                 var sh = u; sh.size = V4(p.w + edge, p.h + edge, 0, 2); sh.extra.x = set.shadow; sh.hover = V4(edge, 0, 0, 0); sh.bend.y = p.id == "film" ? Float(film3D) : 0; sh.bend.z = shine != nil ? set.glow * (cinemaOn ? (set.place < 3 ? 0.045 : 0.09) : 0.08) : 0; out.append(Quad(u: sh, model: part(0, shine != nil ? 0 : -0.018, -0.012), tex: shine))
-                u.size = V4(p.w, p.h, p.corner * (0.25 + set.round * 0.15), p.isMedia ? 1 : 0); u.eye = V4(0, 0, 0, set.edge > 0 ? 1 : 0)
+                u.size = V4(p.w, p.h, p.corner * (0.25 + set.round * 0.15), p.isMedia ? 1 : 0); u.eye = V4(set.blend ? 1 : 0, 0, 0, set.edge > 0 ? 1 : 0)
                 if p.unfoldAt != nil { unfold(p, &u, now); out.removeLast() }
                 if let k = p.sky, !p.isMedia { u.more.z = 1; u.more.w = p.skyDay; u.color = k; u.uv = p.skyIn; if p.skyIn.z == 0 { u.uv = V4(0, 0, 0, 0) } }
                 if p.isMedia, p.id == "web" { u.more.z = browser.slip } else if p.isMedia, p.id == "claude" { u.more.z = claude.slip }
@@ -1010,11 +1047,15 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
             let turn = M4(yaw: p.spin), b = Palette.at(set.accentColor)
             gfx.standing = Standing(solid: s, model: M4(at: p.shownPos) * turn * M4(scale: sizeOf(p)), turn: turn, color: V4(b.r, b.g, b.b, 1), cut: V4(s.size.y * (slice - 0.5) + 0.0001, 0.0002, p.fade, 0))
         }
-        drawGame(&out, now); trace(&out, now); hello(&out, now); palms(&out, now); box(&out, now)
+        drawGame(&out, now); trace(&out, now); hello(&out, now); palms(&out, now); drawOrb(&out, now); gears(&out, now); box(&out, now)
         let pc = Palette.at(set.pointerColor)
         for h in hands + [pad] where h.visible {
             var u = QuadU(); h.small += ((h.litRect != nil ? 0.62 : 1) - h.small) * 0.25; let z = 0.036 * h.at * (0.5 + set.pointerSize * 0.13) * h.small; u.size = V4(z, z, 0, 3); u.extra.z = Float(set.pointerStyle); u.color = V4(pc.r, pc.g, pc.b, h.press); u.look.x = h.show
-            out.append(Quad(u: u, model: M4(at: head.position + h.aim * h.at, facing: head.position), tex: nil))
+            // while you hold a window the dot belongs to it: it sits on the exact spot you took hold of, so the two can never drift apart
+            if let d = h.drag, d.part == .bar || d.part.stretches, d.panel.open { let p = d.panel, k = sizeOf(p), c = curveOf(p); var g = d.grip; if d.part.stretches { g = V2(d.part == .tall ? g.x : p.w / 2 * (g.x < 0 ? -1 : 1), d.part == .side ? g.y : p.h / 2 * (g.y < 0 ? -1 : 1)) }
+                let x = g.x * k, a = x * c, at = p.model.move(c > 0.001 ? V3(sinf(a) / c, g.y * k, (1 - cosf(a)) / c + 0.015) : V3(x, g.y * k, 0.015)); h.shown = simd_normalize(at - head.position); out.append(Quad(u: u, model: M4(at: at, facing: head.position), tex: nil)); continue }
+            h.shown = simd_dot(h.shown, h.aim) < 0.97 ? h.aim : simd_normalize(h.shown + (h.aim - h.shown) * (mtk.preferredFramesPerSecond > 60 ? 0.38 : 0.62))
+            out.append(Quad(u: u, model: M4(at: head.position + h.shown * h.at, facing: head.position), tex: nil))
         }
         return out
     }
@@ -1029,13 +1070,17 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
         func small(_ x: Float, _ art: Canvas, _ hot: Bool) { var c = base(p); let z: Float = hot ? 0.033 : 0.028; c.size = V4(z, z, z / 2, 0); c.look = V4(p.fade * p.closeGlow * (hot ? 1 : 0.8), hot ? 4 : 1, 1, 1); c.hoverFix.y = 0; out.append(Quad(u: c, model: part(x, y, 0.004), tex: art.texture)) }
         if p.id != "setup" { small(-0.1, arc, p.closeHot) }
         if canWall(p) { small(0.1, wallArt, p.wallHot || p.wall != nil) }
-        if p.cornerGlow > 0.02, p.id != "keys" || p.cornerHot, p.id != "center", p.id != "setup" { var a = base(p); a.size = V4(0.05, 0.05, 0, 6); a.look.x = p.fade * p.cornerGlow; let x = p.w * grow / 2 - 0.016, t = x * c; out.append(Quad(u: a, model: c > 0.001 ? part(sinf(t) / c, -p.h * grow / 2 + 0.016, (1 - cosf(t)) / c + 0.006) * M4(yaw: -t) : part(x, -p.h * grow / 2 + 0.016, 0.006), tex: nil)) }
+        if p.cornerGlow > 0.02, p.gripAt.x == 0 || p.gripAt.y == 0 {   // a soft line along the edge you can pull
+            var a = base(p); let up = p.gripAt.y == 0, long: Float = min(0.13, (up ? p.h : p.w) * grow * 0.4); a.size = V4(up ? 0.007 : long, up ? long : 0.007, 0.0035, 0); a.look = V4(p.fade * p.cornerGlow, 9, 0, 1); a.hoverFix.y = 0
+            let x = p.gripAt.x * (p.w * grow / 2 + 0.014), t = x * c; out.append(Quad(u: a, model: c > 0.001 ? part(sinf(t) / c, p.gripAt.y * (p.h * grow / 2 + 0.014), (1 - cosf(t)) / c + 0.006) * M4(yaw: -t) : part(x, p.gripAt.y * (p.h * grow / 2 + 0.014), 0.006), tex: nil)); return
+        }
+        if p.cornerGlow > 0.02, p.id != "keys" || p.cornerHot, p.id != "center", p.id != "setup" { var a = base(p); a.size = V4(0.05, 0.05, 0, 6); a.look.x = p.fade * p.cornerGlow; let s: Float = p.gripAt.x < 0 ? -1 : 1, x = s * (p.w * grow / 2 - 0.016), t = x * c, flip = M4(V4(s, 0, 0, 0), V4(0, 1, 0, 0), V4(0, 0, 1, 0), V4(0, 0, 0, 1)); out.append(Quad(u: a, model: (c > 0.001 ? part(sinf(t) / c, -p.h * grow / 2 + 0.016, (1 - cosf(t)) / c + 0.006) * M4(yaw: -t) : part(x, -p.h * grow / 2 + 0.016, 0.006)) * flip, tex: nil)) }
     }
     func mediaOf(_ p: Panel) -> MTLTexture? { media(p) }
     private func media(_ p: Panel) -> MTLTexture? {
         switch p.id {
-        case "web": p.mediaAspect = Float(Browser.size.width / Browser.size.height); return browser.texture
-        case "claude": p.mediaAspect = Float(Browser.size.width / Browser.size.height); return claude.texture
+        case "web": p.mediaAspect = p.w / p.h; return browser.texture
+        case "claude": p.mediaAspect = p.w / p.h; return claude.texture
         case "laptop": p.mediaAspect = laptop.aspect; p.zoom = set.laptopZoom / 10; return laptop.connected ? laptop.texture : p.canvas?.texture
         case "film": return filmStill ?? playerTex?.0
         default: return p.canvas?.texture
@@ -1051,6 +1096,20 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
             u.size = V4(z, z, z / 2, 0); u.look = V4(orbFade, on ? 5 : 1, 1, 0.8); u.tint = V4(0.9, 0.93, 1, 0.34); u.extra = V4(1.1, 0, 0, 0); u.hoverFix = V4(0.5, 0, 0, 0)
             out.append(Quad(u: u, model: M4(at: orbAt, facing: head.position), tex: orb.texture))
         }
+        // a little watch on the inside of your wrist while your palm is up, and on the back of it once you turn it over
+        let over = hands.first { ($0.back || $0.palm) && now - $0.seen < 0.26 }; pillFade += ((over != nil && helloAt == nil ? 1 : 0) - pillFade) * 0.2
+        if let h = over {
+            let k = h.dir, w = h.joints.count == 21 ? h.joints[0] : simd_normalize(k + V3(0, -0.13, 0)), t = head.position + simd_normalize(w + (w - k) * 0.55) * 0.6; pillAt = pillFade < 0.05 || simd_length(t - pillAt) > 0.3 ? t : pillAt + (t - pillAt) * 0.3
+        }
+        if pillFade > 0.02 {
+            let f = DateFormatter(); f.dateFormat = set.clock24 ? "HH:mm" : "h:mm"; let b = UIDevice.current.batteryLevel, sliding = loudFrom != nil && hands.contains { $0.wristMoved > 0.035 && $0.wristFrom != nil }, t = sliding ? "v\(Int(loud * 50))" : f.string(from: Date()) + (b >= 0 ? "|\(Int((b * 100).rounded()))%" : "") + (taping ? "|rec" : "")
+            if t != pillDrawn {
+                pillDrawn = t; let q = t.split(separator: "|").map(String.init); pill.draw(width: 420, height: 130) { c in let p = Pen(c, 420, 130, set)
+                    if sliding { p.symbol("speaker.wave.2.fill", 74, 65, 44, .white); UIColor(white: 1, alpha: 0.25).setFill(); p.rounded(CGRect(x: 130, y: 55, width: 240, height: 20), 10).fill(); UIColor.white.setFill(); p.rounded(CGRect(x: 130, y: 55, width: max(20, 240 * CGFloat(loud)), height: 20), 10).fill(); return }
+                    p.text(q[0], q.count > 1 ? 50 : 210, 65, 58, .semibold, .white, align: q.count > 1 ? 0 : 1); if q.count > 1 { p.text(q[1] == "rec" ? "" : q[1], 370, 65, 42, .medium, UIColor(white: 1, alpha: 0.9), align: 2) }; if taping { p.dot(210, 65, 11, UIColor(red: 1, green: 0.28, blue: 0.24, alpha: 1)) } }
+            }
+            var u = QuadU(); let k = 0.85 + 0.15 * pillFade; u.size = V4(0.115 * k, 0.0356 * k, 0.0178, 0); u.look = V4(pillFade, 1, 1, 0.5); u.tint = V4(0.9, 0.93, 1, 0.26); u.extra = V4(1.2, 0, 0, 0); u.hoverFix = V4(0.8, 0, 0, 0); u.eye.x = 1; out.append(Quad(u: u, model: M4(at: pillAt, facing: head.position), tex: pill.texture))
+        }
         let h = set.shortcuts ? up : nil
         chipFade += ((h != nil ? 1 : 0) - chipFade) * 0.2; if chipFade < 0.02 { return }
         let c = Palette.at(set.accentColor)
@@ -1061,10 +1120,20 @@ final class Stage: UIViewController, MTKViewDelegate, PHPickerViewControllerDele
             out.append(Quad(u: u, model: M4(at: chipAt[i], facing: head.position), tex: nil))
         }
     }
+    /// three gears that turn against each other as settings opens. The middle one stays and keeps time
+    private func gears(_ out: inout [Quad], _ now: Double) {
+        guard let p = by["fit"], p.open, page < 0, p.fade > 0.05 else { return }; let t = Float(now - p.openedAt), k = sizeOf(p), away = ramp(t, 0.35, 0.75); if t < 1.3 { p.stale = true }
+        for i in 0..<3 {
+            let fade = i == 0 ? 1 : 1 - away; if fade < 0.02 { continue }; let z: Float = (i == 0 ? 0.17 + 0.03 * away : 0.115) * k, a = Float(i) * 2.5 + 0.6, r: Float = i == 0 ? 0 : 0.117 * k, speed: Float = t < 0.9 ? 1 - ramp(t, 0.4, 0.9) * 0.94 : 0.06, turn = (i == 0 ? 1 : -1.5) * (min(t, 0.65) * 3.2 * 1 + max(0, t - 0.65) * 0.16 * 1) + Float(i) * 0.3; _ = speed
+            var u = QuadU(); u.size = V4(z, z, 0, 4); u.look.x = p.fade * fade * ramp(t, 0, 0.18) * (i == 0 ? 0.92 - 0.3 * away : 0.6); u.extra = V4(0, 0, 0, 0); u.hoverFix = V4(0, 0, 0, 0)
+            let c = cosf(turn), s = sinf(turn), spin = M4(V4(c, s, 0, 0), V4(-s, c, 0, 0), V4(0, 0, 1, 0), V4(0, 0, 0, 1)); out.append(Quad(u: u, model: p.model * M4(at: V3(cosf(a) * r, p.h * 0.025 * k + sinf(a) * r, 0.014 + 0.004 * Float(i))) * spin, tex: cog.texture))
+        }
+    }
     func drawChips() {
         arc.draw(width: 96, height: 96) { c in Pen(c, 96, 96, set).symbol("xmark", 48, 48, 36, .white, weight: .semibold) }
         wallArt.draw(width: 96, height: 96) { c in Pen(c, 96, 96, set).symbol("square.stack.3d.down.right", 48, 48, 38, .white, weight: .medium) }
-        orb.draw(width: 160, height: 160) { c in Pen(c, 160, 160, set).symbol("switch.2", 80, 80, 62, .white, weight: .medium) }
+        cog.draw(width: 300, height: 300) { c in Pen(c, 300, 300, set).symbol("gearshape.fill", 150, 150, 230, .white, weight: .regular) }
+        orb.draw(width: 160, height: 160) { c in Pen(c, 160, 160, set).symbol("house.fill", 80, 80, 62, .white, weight: .medium) }
     }
 }
 

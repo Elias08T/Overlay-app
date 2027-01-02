@@ -2,22 +2,17 @@
 
 A mixed reality desk for an iPhone in a VR viewer. Your real room, with glass windows floating in it that you work with your hands.
 
-- Windows that lie flat on your real walls, sit behind real furniture, and stay put when you walk
-- A keyboard you tap with one finger, no pinching needed
-- Browser with tabs, Claude, notes, photos, video, calendar, clock and timer
-- Your Windows laptop's screen, with its mouse and keyboard, over your own Wi-Fi
-- A home screen with your apps, what's next and your notes, and a slim bar beside the window you're using
-- A shelf of web apps to add to your home screen, and a pin that turns any website into one
-- A dot at your fingertips. Pinch to press, hold the bar to move a window, look at your palm and pinch for your controls
-- Starfall, a game you play with your hands, and a hub for cloud games
-- Curved cinema screen for your videos, flat or 3D, with a glow that spills into the room
-- A theater, a night lake or the stars to watch in
-- Sign in with the phone out of the viewer, on your real keyboard
-- Learns how grainy your camera is and cleans up the picture, and keeps the room in step when you turn your head
-- Lens correction you tune to your own viewer
-- Write in the air, leave notes around the room, and end a sum with = to solve it
-- A portal into space, real 360 places, and 3D print files at their real size
-- Every color, shape and size is yours to change
+- A home window with small cards on both sides, and three setups to switch between: Chill, School and Gaming
+- Hands like you'd expect: pinch to press, drag to move or scroll, pull any edge or corner to stretch, both hands to resize. Look at your palm and pinch for home. Turn that hand over and pinch for the controls, or slide to change the volume
+- Windows make room for each other, lie flat on real walls, and stay put when you walk
+- Three ways for the camera to look, lined up with your eyes instead of the camera, and lens correction you tune to your viewer
+- A browser with tabs whose page takes the shape of its window. Video and games play straight from their own player, for both eyes
+- Widgets that show more as you stretch them, and icons you can color, darken, clear or tint
+- Lights you place in your real room, and a dimmer for the room itself
+- A ball of light that breathes while you type, follows your voice and answers small questions
+- Music, weather, free films, notes, photos, calendar, clock, a keyboard you tap with one finger, and your Windows laptop's screen
+- A picture or a recording of what you see, and a magnifier
+- Starfall, a game you play with your hands. Write in the air. 3D print files at their real size
 
 Needs an iPhone with iOS 17 or later. The wall, furniture and night light features need a Pro model with LiDAR.
 
@@ -38,3 +33,5 @@ The camera picture, your hands, your notes and your calendar stay on the phone. 
 ## Credits
 
 Planets, ring and stars: Solar System Scope, CC BY 4.0. Milky Way: P. Horálek/ESO. Sunset: T. Matsopoulos/ESO, CC BY 4.0. Mars: NASA/JPL-Caltech/MSSS/ASU.
+
+Other people's work used in the code, and its licenses, is listed in THIRD_PARTY.md.

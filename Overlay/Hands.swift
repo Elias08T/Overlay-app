@@ -73,7 +73,10 @@ final class HandReader {
     }
 }
 
-enum Part { case body, bar, close, wall, corner, slide, done }
+enum Part { case body, bar, close, wall, corner, side, tall, slide, done
+    /// stretches the window
+    var stretches: Bool { self == .corner || self == .side || self == .tall }
+}
 
 /// What one hand is doing. Kept between pictures, so a missed frame never drops what you are holding.
 final class Hand {
@@ -81,7 +84,7 @@ final class Hand {
     var dir = V3(0, 0, -1), speed = V3(0, 0, 0), off = V3(0, 0, 0), aim = V3(0, 0, -1)
     var seen = -10.0, took = -10.0, born = -10.0, odd = 0, size: Float = 0.2, side: Float = 0, face: Float = 0, sign = 0
     var gap: Float = 1, base: Float = 0.9, low: Float = 1, closing: Float = 0, count = 0, loose = 0, armed = false, freeAt = -10.0
-    var want = false, pinched = false, palm = false, palmAt = 0.0, palmPinch = false, flips: [Double] = [], touch = -1, over = ""
+    var want = false, pinched = false, palm = false, back = false, backAt = -10.0, palmSeen = -10.0, wristFrom: V3?, wristMoved: Float = 0, palmDir = V3(0, 0, -1), shown = V3(0, 0, -1), palmAt = 0.0, palmPinch = false, flips: [Double] = [], touch = -1, over = ""
     var tips = [V3](repeating: V3(0, 0, -1), count: 4), joints: [V3] = [], nib = V3(0, 0, -1), nibSpeed = V3(0, 0, 0)
     // tapping with one finger, like on a real keyboard
     var finger = V3(0, 0, -1), fingerSpeed = V3(0, 0, 0), track: [(t: Double, yaw: Float, pitch: Float, size: Float)] = [], tapped: V3?, tapAt = -10.0, fingerOff = V3(0, 0, 0)
@@ -98,6 +101,8 @@ final class Hand {
         var panel: Panel, part: Part, local: V2, yaw0: Float, pitch0: Float, yaw: Float, pitch: Float, offYaw: Float, offPitch: Float
         var size0: Float, dist0: Float, scale0: Float, moved: Float = 0, since: Double, far0: Float = 0, offX: Float = 0, offY: Float = 0, painted = 0.0, repeatAt = 0.0
         var hit: Hit?, far: Float = 1, wallSince: Double?, last: V2?, fling = V2(0, 0)
+        /// the exact spot you took hold of, and how the window was then
+        var grip = V2(0, 0), m0 = matrix_identity_float4x4, k0: Float = 1, w0: Float = 1, h0: Float = 1, pos0 = V3(0, 0, 0), facing0 = V3(0, 0, 0), from = V2(0, 0)
     }
 
     /// Steady when the hand is still, quick when it moves. Pinches are judged against your own hand.
@@ -137,7 +142,7 @@ final class Hand {
         if pinched || want {
             low = min(low, gap)
             if gap < max(on * 1.3, low * 1.5 + 0.06) { loose = 0; want = true } else { loose += 1; if loose > (drag == nil ? 1 : 2) { want = false; loose = 0 } }
-        } else if gap < on, armed, !fist { count += 1; if gap < on * 0.72 || count > 1 { want = true; low = gap; loose = 0; count = 0 } } else { count = 0 }
+        } else if gap < on, armed, !fist { count += 1; if gap < on * (dt > 0.025 ? 0.86 : 0.72) || count > 1 { want = true; low = gap; loose = 0; count = 0 } } else { count = 0 }
         tips = s.tips; if !s.joints.isEmpty { joints = s.joints }
     }
     /// A tap is a quick dip of the fingertip, or a quick push away from you, that comes back up. Gives where it was aimed.
