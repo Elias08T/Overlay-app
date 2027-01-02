@@ -29,8 +29,9 @@ final class Stage: GCEventViewController, MTKViewDelegate, PHPickerViewControlle
     // settings window
     var page = -1, deep = false, saving = false, pick = 0
     // photos and video
-    var photos: [URL] = [], photoAt = 0, photoThumb: UIImage?, around = false, world = "", leaving = false, worldFrom = V3(0, 0, 0), worldYaw: Float = 0, worldDrawn: Float = 0, reachNow: Float = 0
+    var photos: [URL] = [], photoAt = 0, photoThumb: UIImage?, around = false, world = "", leaving = false, holed = false, worldFrom = V3(0, 0, 0), worldYaw: Float = 0, worldDrawn: Float = 0, reachNow: Float = 0
     let air = Air()
+    var people: [(V3, Float, Float)] = [], peopleAt = -10.0, peopleTwice = false, restFrom = 0.0
     let player = AVPlayer(); var playerOut: AVPlayerItemVideoOutput?, playerTex: (MTLTexture, CVMetalTexture)?
     var toldDark = -100.0
     let tapper = UIImpactFeedbackGenerator(style: .light)
@@ -110,6 +111,7 @@ final class Stage: GCEventViewController, MTKViewDelegate, PHPickerViewControlle
         voice.onWords = { [weak self] in if self?.captions == true { self?.showCaption($0) } else { self?.heard($0) } }
         voice.onPart = { [weak self] in self?.showCaption($0) }
         camera.onShot = { [weak self] s in guard let self else { return }; self.reader.read(s, flipped: self.camera.flipped) }
+        reader.onPeople = { [weak self] in self?.sawPeople($0) }
         reader.onHands = { [weak self] in self?.gotHands($0, $1) }
         restoreWindows()
         _ = NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.saveWindows(); self?.camera.stop() } }
@@ -556,7 +558,7 @@ final class Stage: GCEventViewController, MTKViewDelegate, PHPickerViewControlle
         runGame(now, dt); nightTurn(dt); runPlace(now, dt)
         if let t = backAt, now - t > 0.8 { backAt = nil; recenter(); banner("checkmark.circle", "Welcome back", "Right where you left off.") }
         runWorld(now, dt)
-        direct = directOK; browser.step(dt); claude.step(dt); if by["web"]!.open, !direct { browser.copy(now: now) }; if by["claude"]!.open { claude.copy(now: now) }
+        direct = directOK; browser.step(dt); claude.step(dt); if by["web"]!.open, !direct || holed { browser.copy(now: now, slow: direct) }; if by["claude"]!.open { claude.copy(now: now) }
         pullVideo()
         clockTick += 1; if now - secondAt >= 1 { secondAt = now; seconds += 1; eachSecond(now) }
         if shade?.isHidden != sheet.isHidden { shade?.isHidden = sheet.isHidden }
@@ -590,7 +592,7 @@ final class Stage: GCEventViewController, MTKViewDelegate, PHPickerViewControlle
         if now - day.asked > 60 { day.asked = now; if let e = day.soon() { banner("calendar", e.0, e.1) } }
         let b = UIDevice.current.batteryLevel; if b > 0, b <= 0.2, !warned { warned = true; banner("battery.25", "Battery \(Int(b * 100))%", "Good time for a break.") } else if b > 0.3 { warned = false }
         if let t = bannerEnds, now > t { bannerEnds = nil; by["banner"]?.open = false }
-        tuneTick(now); if by["home"]!.open || by["weather"]!.open, seconds % 300 == 0 { sky.read() }
+        reader.wantPeople = set.people && easeBy < 3; runIsland(now); tuneTick(now); if by["home"]!.open || by["weather"]!.open, seconds % 300 == 0 { sky.read() }
         if by["film"]!.open { if now - scrubAt > 0.8 { scrub = nil }; redraw("filmbar"); keepPlace() }; if by["play"]!.open { redraw("play") }
         redraw("clock"); if by["home"]!.open, Int(Date().timeIntervalSince1970) % 60 < 2 { redraw("home") }; if by["center"]!.open, Int(Date().timeIntervalSince1970) % 60 < 2 { redraw("center") }; if setupStep == 2 { redraw("setup") }; if by["fit"]!.open, page == 3, deep { redraw("fit") }
     }
@@ -942,7 +944,7 @@ final class Stage: GCEventViewController, MTKViewDelegate, PHPickerViewControlle
         tuck(now)
         for p in panels {
             let on = p.isDock ? dockOn : p.open && !p.tucked
-            p.fade += ((on ? 1 : 0) - p.fade) * (1 - expf(-dt * (on ? 13 : 16)))
+            p.fade += ((on ? clearFor(p) : 0) - p.fade) * (1 - expf(-dt * (on ? 13 : 16)))
             if p.parent != nil { ride(p) } else { p.shownPos += (p.pos - p.shownPos) * (1 - expf(-dt * (held.contains(p.id) ? 60 : 13))) }
             // one spring for everything: opens from where you pressed, lifts a little in your hand, and eases away when it closes. It can turn round at any moment
             let rest: Float = on ? (p.held ? 1.035 : 1) : 0.9
@@ -991,7 +993,7 @@ final class Stage: GCEventViewController, MTKViewDelegate, PHPickerViewControlle
             } else {
                 let shine = set.glow > 0.1 && p.canCurve && p.isMedia && (p.id == "film" || cinemaOn && p.id == cinemaId) ? media(p) : nil, edge: Float = shine != nil ? 1.1 : 0.3
                 var sh = u; sh.size = V4(p.w + edge, p.h + edge, 0, 2); sh.extra.x = set.shadow; sh.hover = V4(edge, 0, 0, 0); sh.bend.y = p.id == "film" ? Float(film3D) : 0; sh.bend.z = shine != nil ? set.glow * (cinemaOn ? (set.place < 3 ? 0.045 : 0.09) : 0.08) : 0; out.append(Quad(u: sh, model: part(0, shine != nil ? 0 : -0.018, -0.012), tex: shine))
-                if direct, p.id == "web" { bars(p, m, front, base, &out); rest(p); continue }   // the page itself is the window
+                if direct, p.id == "web", !holed { bars(p, m, front, base, &out); rest(p); continue }   // the page itself is the window
                 u.size = V4(p.w, p.h, p.corner * (0.25 + set.round * 0.15), p.isMedia ? 1 : 0); u.eye = V4(set.blend ? 1 : 0, 0, 0, set.edge > 0 ? 1 : 0)
                 if p.unfoldAt != nil { unfold(p, &u, now); out.removeLast() }
                 if let k = p.sky, !p.isMedia { u.more.z = 1; u.more.w = p.skyDay; u.color = k; u.uv = p.skyIn; if p.skyIn.z == 0 { u.uv = V4(0, 0, 0, 0) } }

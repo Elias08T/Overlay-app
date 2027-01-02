@@ -2,15 +2,15 @@ import AVFoundation
 import UIKit
 import simd
 
-/// Real places that open up around you, with their own air: snow that falls, water you can hear, stars that flicker.
+/// Real places that open up around you, with their own air: snow that falls, water you can hear, stars that fall.
 struct Place {
     var id: String, name: String, file: String, front: Float, sound: Air.Kind, life: Float, drawn: Float = 0
 }
 extension Stage {
     static let worlds: [Place] = [
-        Place(id: "lake", name: "Lake at sunrise", file: "PlaceLake", front: 0.62, sound: .lake, life: 3), Place(id: "milkyway", name: "Milky Way", file: "PlaceMilkyWay", front: 0.72, sound: .night, life: 4),
+        Place(id: "lake", name: "Lake at sunrise", file: "PlaceLake", front: 0.62, sound: .lake, life: 3), Place(id: "milkyway", name: "Milky Way", file: "PlaceMilkyWay", front: 0.47, sound: .night, life: 4),
         Place(id: "snow", name: "Snowy woods", file: "PlaceSnow", front: 0.42, sound: .wind, life: 1), Place(id: "cove", name: "Hidden cove", file: "PlaceCove", front: 0.58, sound: .waves, life: 0),
-        Place(id: "summit", name: "Mountain top", file: "PlaceSummit", front: 0.66, sound: .wind, life: 0), Place(id: "dawn", name: "Violet dawn", file: "PlaceDawn", front: 0.8, sound: .night, life: 4),
+        Place(id: "summit", name: "Mountain top", file: "PlaceSummit", front: 0.66, sound: .wind, life: 0), Place(id: "dawn", name: "Violet dawn", file: "PlaceDawn", front: 0.8, sound: .night, life: 0),
         Place(id: "autumn", name: "Autumn woods", file: "PlaceAutumn", front: 0.6, sound: .woods, life: 2), Place(id: "aurora", name: "Northern lights", file: "", front: 0, sound: .lake, life: 0, drawn: 5),
         Place(id: "space", name: "Deep space", file: "", front: 0, sound: .space, life: 0, drawn: 3),
         Place(id: "mars", name: "Mars", file: "https://commons.wikimedia.org/wiki/Special:FilePath/Mastcam-Z%27s_First_360-Degree_Panorama_-_extended_version.jpg?width=3840", front: 0.5, sound: .wind, life: 0)]
@@ -63,7 +63,7 @@ extension Stage {
     private func breathe() { let q = Stage.worlds.first { $0.id == world }; air.play(set.air ? q?.sound : nil, loud: set.sounds / 10) }
     /// The place grows out from in front of you, and pulls back if you get up and walk, so you always see the real floor
     func runWorld(_ now: Double, _ dt: Float) {
-        let d = head.position - worldFrom, away = clamp((simd_length(V3(d.x, d.y * 0.5, d.z)) - 0.5) / 0.35, 0, 1), on = world != "", want = on ? Stage.reaches[max(0, min(2, set.reach))].1 * (1 - away) : 0
+        let d = head.position - worldFrom, away = someoneNear ? 1 : clamp((simd_length(V3(d.x, d.y * 0.5, d.z)) - 0.5) / 0.35, 0, 1), on = world != "", want = on ? Stage.reaches[max(0, min(2, set.reach))].1 * (1 - away) : 0
         reachNow += (want - reachNow) * min(1, dt * (on ? 1.5 : 3)); if on, want > 3, reachNow > 3.35 { reachNow = want }
         gfx.world.x = worldYaw; gfx.world.y = world != "" || leaving ? reachNow : 9; gfx.world.w = Float(now.truncatingRemainder(dividingBy: 600))
         if leaving, reachNow < 0.03 { leaving = false; worldDrawn = 0; gfx.photoMix = 0; gfx.world.z = 0; if !around { gfx.photo = nil } }

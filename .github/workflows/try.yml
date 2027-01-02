@@ -13,7 +13,7 @@ jobs:
           brew install xcodegen >/dev/null 2>&1; xcodebuild -downloadComponent MetalToolchain >/dev/null 2>&1 || true
           sed -i '' 's/UIRequiredDeviceCapabilities: \[arkit, metal\]/UIRequiredDeviceCapabilities: [metal]/' project.yml
           xcodegen generate
-          xcodebuild -project Overlay.xcodeproj -scheme Overlay -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' ARCHS=$(uname -m) -derivedDataPath out CODE_SIGNING_ALLOWED=NO build > build.log 2>&1 || true
+          xcodebuild -project Overlay.xcodeproj -scheme Overlay -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' ARCHS=$(uname -m) -derivedDataPath out CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO build > build.log 2>&1 || true
           mkdir -p /tmp/o; grep -E "error:|warning: var" build.log | sort -u > /tmp/o/errors.txt || true
       - name: room
         run: |

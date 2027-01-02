@@ -59,7 +59,7 @@ extension Stage {
             p.slider(834, 252, 220, CGFloat(self.slice))
             p.button(CGRect(x: 1082, y: 206, width: 110, height: 92), "", size: 32, symbol: "plus", repeats: true) { [weak self] in guard let self else { return }; self.slice = min(1, self.slice + 0.03) }
         }
-        buildPlaces()
+        buildPlaces(); buildIsland()
         let setup = Panel("setup", "Setup", 0.6, 0.43, px: 1200); setup.home = V2(0, 0.05); setup.dist = 1.15; setup.fixedShape = true; add(setup) { [weak self] p in self?.drawSetup(p) }
         let ctr = Panel("center", "Controls", 0.3, 0.4728, px: 840); ctr.fixedShape = true; ctr.corner = 0.048; add(ctr) { [weak self] p in self?.drawCenter(p) }
         let cap = Panel("caption", "Captions", 0.62, 0.11, px: 1240); cap.home = V2(0, -0.3); cap.dist = 1.2; cap.corner = 0.03; cap.fixedShape = true; add(cap) { [weak self] p in self?.drawCaption(p) }
@@ -320,8 +320,8 @@ extension Stage {
             }
             y += 112; choose("Font", \.font, ["System", "Round", "Serif", "Code"])
         case 1:
-            if !deep { slide("Text size", \.textSize, 7, 20); slide("Window size", \.windowSize, 6, 20); slide("Darker glass", \.glassDark, 0, 9); slide("Frosted", \.glassBlur, 0, 10); slide("Edge shine", \.rim, 0, 10); yes("Match the room's light", \.blend); yes("Side cards", \.sides); return }
-            slide("Edge bend", \.bend, 0, 10); slide("Roundness", \.round, 0, 10); slide("Shadow", \.shadow, 0, 10)
+            if !deep { slide("Text size", \.textSize, 7, 20); slide("Window size", \.windowSize, 6, 20); slide("Darker glass", \.glassDark, 0, 9); slide("Frosted", \.glassBlur, 0, 10); slide("Soften the dots", \.soft, 0, 10); yes("Match the room's light", \.blend); yes("Side cards", \.sides); return }
+            slide("Edge bend", \.bend, 0, 10); slide("Roundness", \.round, 0, 10); slide("Edge shine", \.rim, 0, 10); slide("Shadow", \.shadow, 0, 10)
             choose("Button shape", \.buttonShape, ["Round", "Soft", "Square"]); choose("Button fill", \.buttonFill, ["Thin line", "Soft", "Solid"]); yes("Stick to walls", \.walls); yes("Window shape", \.freeShape, ["Keep", "Any"])
         case 2:
             if !deep {
@@ -334,7 +334,7 @@ extension Stage {
             slide("Smooth the grain", \.grain, 0, 10); slide("Text clarity", \.crisp, 0, 10); slide("Contrast", \.contrast, 6, 14)
             yes("Learn its grain", \.learn); yes("Catch up when I turn", \.catchUp); yes("Blend pictures", \.steady); yes("HDR camera, try it", \.hdr); yes("Extra smooth", \.smooth) 
         case 3:
-            if !deep { slide("Dim my room", \.dimRoom, 0, 10); name("Lights in my room"); p.button(CGRect(x: X, y: y, width: 656, height: 74), "Add a light", on: true, size: 30) { [weak self] in self?.addLight() }; y += row; choose("Watch in", \.place, Stage.watch); yes("Night light in the dark", \.nightLight); yes("Stick to walls", \.walls); return }
+            if !deep { slide("Dim my room", \.dimRoom, 0, 10); name("Lights in my room"); p.button(CGRect(x: X, y: y, width: 656, height: 74), "Add a light", on: true, size: 30) { [weak self] in self?.addLight() }; y += row; choose("Watch in", \.place, Stage.watch); yes("Night light in the dark", \.nightLight); yes("Stick to walls", \.walls); yes("Clear for people", \.people); yes("Live glass up top", \.island); return }
             slide("Edge fade", \.edgeFade, 0, 5)
             choose("Camera", \.lens, ["Walk around", "Seated, wider"]) { [weak self] i in self?.change(to: i == 0 ? .walk : .wide) }
             yes("Past the camera", \.fill, ["Soft edge", "Remembered room"]); yes("Real things in front", \.solid, ["Ignore", "Cover windows"])

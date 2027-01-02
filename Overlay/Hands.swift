@@ -25,13 +25,20 @@ final class HandReader {
     private var busy = false
     private let lock = NSLock()
     var onHands: (([HandSample], Double) -> Void)?
+    /// now and then, on its own time, so hands never wait for it
+    var onPeople: (([(V3, Float, Float)]) -> Void)?, wantPeople = true
+    private let slow = DispatchQueue(label: "people", qos: .utility); private var lookedAt = 0.0, looking = false
+    private func lookAround(_ s: Shot, _ flipped: Bool) {
+        lock.lock(); let go = wantPeople && !looking && s.time - lookedAt > 0.6; if go { looking = true; lookedAt = s.time }; lock.unlock(); guard go else { return }
+        slow.async { [self] in let p = HandReader.living(s, flipped); lock.lock(); looking = false; lock.unlock(); DispatchQueue.main.async { self.onPeople?(p) } }
+    }
 
     func read(_ s: Shot, flipped: Bool) {
         lock.lock(); if busy { lock.unlock(); return }; busy = true; lock.unlock()
         queue.async { [self] in
             let out = look(s, flipped)
             lock.lock(); busy = false; lock.unlock()
-            DispatchQueue.main.async { self.onHands?(out, s.time) }
+            DispatchQueue.main.async { self.onHands?(out, s.time) }; lookAround(s, flipped)
         }
     }
 

@@ -34,6 +34,8 @@ struct Settings: Codable {
     var sides = true, direct = true, orb = true, voiceAt = 0, answers = true
     // places: how far around you they reach, and their sound
     var reach = 2, air = true
+    // windows clear when someone is behind them, the small live glass, and softer dots
+    var people = true, island = true, soft: Float = 0
     // icons
     var iconStyle = 0, iconShape = 1, iconTint = 6, iconBig = false, iconNames = true
     // where you watch

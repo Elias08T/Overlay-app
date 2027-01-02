@@ -82,10 +82,14 @@ static float reach(float2 frag, constant Eye& e) {
     if (e.world.y > 3.5) { return 1.0; } float3 d = lookAt(frag, e); float a = acos(clamp(d.x * sin(e.world.x) - d.z * cos(e.world.x), -1.0, 1.0)), wide = 0.05 + 0.2 * smoothstep(0.0, 0.8, e.world.y);
     return smoothstep(e.world.y + wide, e.world.y - wide, a) * smoothstep(0.0, 0.12, e.world.y);
 }
-// small things in the air: 1 snow, 2 leaves, 3 glints of light, 4 stars that flicker
+// small things in the air: 1 snow, 2 leaves, 3 glints of light, 4 a shooting star
 static float3 alive(float2 frag, constant Eye& e, float3 c) {
     int kind = int(e.world.z + 0.5); if (kind == 0) { return c; } float3 d = lookAt(frag, e); float t = e.world.w, side = e.who.x > 0.5 ? 1.0 : -1.0;
-    if (kind == 4) { if (d.y > 0.12) { float l = dot(c, float3(0.3, 0.59, 0.11)), k = hash3(floor(d * 90.0)); c *= 1.0 + 0.35 * sin(t * (2.0 + k * 4.0) + k * 40.0) * smoothstep(0.35, 0.7, l); } return c; }
+    if (kind == 4) {   // now and then a shooting star
+        float n = floor(t / 11.0), f = t - n * 11.0; if (f > 0.8 || d.y < 0.05) { return c; } float y = e.world.x + (hash2(float2(n, 3.0)) - 0.5) * 1.3, p = 0.35 + 0.4 * hash2(float2(n, 8.0)), a = hash2(float2(n, 5.0)) > 0.5 ? 1.0 : -1.0;
+        float2 q = float2(atan2(d.x, -d.z) - y, asin(clamp(d.y, -1.0, 1.0)) - p), way = normalize(float2(a, -0.45)); float l = dot(q, way), w = length(q - way * l), head = f * 0.55;
+        return c + float3(0.85, 0.92, 1.0) * smoothstep(0.0028, 0.0005, w) * smoothstep(head - 0.2, head, l) * step(l, head) * (1.0 - f / 0.8) * 1.3;
+    }
     float yaw = atan2(d.x, -d.z), pit = d.y / max(0.25, length(d.xz)); if (abs(pit) > 2.2) { return c; }
     for (int i = 0; i < 4; i++) {
         float n = 9.0 + float(i) * 8.0, far = 0.8 + float(i) * 0.9, fall = kind == 1 ? 0.55 : kind == 2 ? 0.34 : 0.05; n = round(n * 6.2831853) / 6.2831853;
@@ -180,7 +184,7 @@ static float3 lights(float3 d, float t) {
         float ray = 0.65 + 0.35 * sin(p.x * 13.0 + 3.0 * sin(p.x * 3.1 + t * 0.2)) * sin(p.x * 5.0 - t * 0.3), sheet = pow(1.0 - fold, 7.0) * ray * (0.45 + 0.55 * sin(p.x * 0.6 - t * 0.04 + 2.0));
         c += max(0.0, sheet) * mix(float3(0.10, 0.95, 0.48), float3(0.52, 0.16, 0.85), smoothstep(0.25, 1.0, k)) * (1.0 - k * 0.75);
     }
-    return c * 0.17 * smoothstep(0.03, 0.35, d.y);
+    return c * 0.62 * smoothstep(0.03, 0.3, d.y);
 }
 static float3 evening(float3 d, float pix, bool sharp) {
     float up = max(d.y, 0.0), y = atan2(d.x, -d.z), to = pow(max(-d.z, 0.0), 2.0);
@@ -216,7 +220,7 @@ static float3 venue(float2 frag, constant Eye& e, float3 left, float3 right, tex
         float3 m = normalize(float3(0.35, 0.8, 0.48)); float b = dot(d, m); c = float3(0.004, 0.005, 0.012) + float3(0.022, 0.02, 0.034) * exp(-b * b * 9.0);
         if (e.who.z > 0.5) { constexpr sampler z(filter::linear, mip_filter::linear, s_address::repeat, t_address::clamp_to_edge); c = pow(sky.sample(z, float2(atan2(d.x, -d.z) / 6.2831853 + 0.5, 0.5 - asin(clamp(d.y, -1.0, 1.0)) / 3.1415927), level(0.0)).rgb, float3(1.15)) * 0.95; }
         else { c += stars(d, 30.0, 0.34, pix) + stars(d.yzx, 64.0, 0.2, pix) * 0.55; }
-        c += mean * 0.012;
+        c += mean * 0.012; if (e.world.y < 8.0) { c *= 2.4; }   // around you it can be brighter than behind a film
     }
     return max(c + (hash2(frag + fract(e.placeInfo.w) * 61.0) - 0.5) / 255.0, 0.0);   // a hair of noise, too fine to see, so dark fades have no bands
 }
@@ -312,6 +316,7 @@ fragment float4 warpF(VOut in [[stage_in]], constant Warp& w [[buffer(0)]], text
     float2 b = w.mid.zw + o * f, z = float2(scene.get_width(), scene.get_height());
     if (b.x < w.area.x || b.x > w.area.y || b.y < 0.0 || b.y > z.y) { return float4(0); }
     float4 k = crisp(scene, b, z); if (c > 0.00002 && k.a > 0.0) { k.r = crisp(scene, w.mid.zw + o * f * (1.0 - c), z).r; k.b = crisp(scene, w.mid.zw + o * f * (1.0 + c), z).b; }
+    if (w.area.w > 0.01) { float v = w.area.w; k = (k + crisp(scene, b + float2(v, v * 0.5), z) + crisp(scene, b + float2(-v * 0.5, v), z) + crisp(scene, b - float2(v, v * 0.5), z) + crisp(scene, b + float2(v * 0.5, -v), z)) * 0.2; }   // a hair softer, so the screen's own dots stand out less
     return float4(min(k.rgb, 1.0), min(k.a, 1.0));
 }
 static float box(float2 p, float2 b, float r) { float2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }

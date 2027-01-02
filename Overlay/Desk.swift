@@ -29,7 +29,7 @@ extension Stage {
     func goHome() {
         guard helloAt == nil else { return }; if by["setup"]?.open == true { if setupStep == 6 { triedPalm = true; tick(.open); redraw("setup") }; return }
         let h = by["home"]!, a = angles(simd_normalize(h.pos - head.position)), f = angles(head.forward), near = abs(wrap(a.yaw - f.yaw)) < 0.7 && abs(a.pitch - f.pitch) < 0.7
-        if h.open, near, panels.contains(where: { $0 !== h && $0.open && !$0.isDock && $0.parent == nil && !["banner", "caption", "center"].contains($0.id) }) { show("home", false) } else { openApp("home") }
+        if h.open, near, panels.contains(where: { $0 !== h && $0.open && !$0.isDock && $0.parent == nil && !["banner", "island", "caption", "center"].contains($0.id) }) { show("home", false) } else { openApp("home") }
     }
 
     // MARK: keeping windows apart

@@ -90,7 +90,8 @@ import Metal
     for(const o of s.options){if(o.hidden)continue;const i=document.createElement('div');i.textContent=(o.selected?'✓  ':'')+o.label;i.style.cssText='padding:13px 16px;border-radius:10px;cursor:pointer;'+(o.selected?'font-weight:600;background:#eef1f6;':'')+(o.disabled?'opacity:.4':'');
     i.onclick=e=>{e.stopPropagation();if(o.disabled)return;if(s.multiple)o.selected=!o.selected;else Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'selectedIndex').set.call(s,o.index);s.dispatchEvent(new Event('input',{bubbles:true}));s.dispatchEvent(new Event('change',{bubbles:true}));shut()};d.appendChild(i)}
     d.__for=s;up=d;(document.fullscreenElement||document.body).appendChild(d)};
-    addEventListener('touchend',e=>{if(window.__ovHand)return;const t=e.target.closest&&e.target.closest('select,input[type=date],input[type=time],input[type=month],input[type=week],input[type=datetime-local]');if(!t)return;if(t.tagName==='SELECT'){e.preventDefault();__ovMenu(t)}else __ovDate(t)},{capture:true,passive:false});
+    addEventListener('touchend',e=>{if(window.__ovHand)return;const t=e.target.closest&&e.target.closest('select,input[type=date],input[type=time],input[type=month],input[type=week],input[type=datetime-local]');if(!t)return;if(t.tagName==='SELECT'){if(e.cancelable){e.preventDefault();__ovMenu(t)}}else __ovDate(t)},{capture:true,passive:false});
+    addEventListener('mousedown',e=>{if(window.__ovHand||!e.isTrusted)return;const t=e.target.closest&&e.target.closest('select,input[type=date],input[type=time],input[type=month],input[type=week],input[type=datetime-local]');if(!t)return;if(t.tagName==='SELECT'){e.preventDefault();e.stopPropagation();if(!up||up.__for!==t)__ovMenu(t)}else __ovDate(t)},true);
     addEventListener('pointerdown',e=>{if(up&&!up.contains(e.target)&&up.__for!==e.target)shut()},true);
     window.__ovDate=f=>{const t=f.type,p=f.placeholder,l={date:'YYYY-MM-DD',month:'YYYY-MM',time:'HH:MM',week:'YYYY-W00','datetime-local':'YYYY-MM-DDTHH:MM'}[t];if(!l)return;const v=f.value;f.type='text';f.value=v;f.placeholder=l;f.addEventListener('blur',()=>{const w=f.value;f.type=t;f.value=w;f.placeholder=p;f.dispatchEvent(new Event('change',{bubbles:true}))},{once:true})};
     try{const no=(a,b)=>{b&&setTimeout(()=>b({code:1,message:'denied',PERMISSION_DENIED:1,POSITION_UNAVAILABLE:2,TIMEOUT:3}),0);return 0};navigator.geolocation.getCurrentPosition=no;navigator.geolocation.watchPosition=no}catch(_){}window.print=()=>{}})()
@@ -208,8 +209,8 @@ import Metal
         home = false; web.customUserAgent = Browser.wants(u); web.load(URLRequest(url: u)); onChange?()
     }
     /// Copies the page to the window. Only the snapshot itself happens here. The rest is done off to the side, so your hands stay smooth.
-    func copy(now: Double) {
-        let wait: Double = live ? 1.0 / 60 : now - used < 2 ? 1.0 / 30 : 1.0 / 15
+    func copy(now: Double, slow: Bool = false) {
+        let wait: Double = slow ? 0.5 : live ? 1.0 / 60 : now - used < 2 ? 1.0 / 30 : 1.0 / 15
         guard !busy, !home, web.url != nil, now - last > wait else { return }
         busy = true; last = now
         let c = WKSnapshotConfiguration(); c.afterScreenUpdates = false

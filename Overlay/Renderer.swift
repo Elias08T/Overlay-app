@@ -205,7 +205,7 @@ final class Renderer {
             f.setRenderPipelineState(warp); f.setDepthStencilState(flat); f.setFragmentTexture(scene, index: 0); f.setViewport(MTLViewport(originX: 0, originY: 0, width: Double(W), height: Double(H), znear: 0, zfar: 1))
             for k in [Float(-1), 1] {
                 let shift = Renderer.shift(s, k, px), x = k > 0 ? W / 2 : 0, sx = k > 0 ? Float(sw) / 2 : 0
-                var u = WarpU(); u.mid = V4(x + shift + W / 4, H / 2, sx + shift * g * fine + Float(sw) / 4, Float(sh) / 2); u.lens = V4(k1, k2, th / (H / 2), testGrid ? 0 : s.fringe * 0.0035); u.area = V4(sx, sx + Float(sw) / 2, fine, 0)
+                var u = WarpU(); u.mid = V4(x + shift + W / 4, H / 2, sx + shift * g * fine + Float(sw) / 4, Float(sh) / 2); u.lens = V4(k1, k2, th / (H / 2), testGrid ? 0 : s.fringe * 0.0035); u.area = V4(sx, sx + Float(sw) / 2, fine, s.soft * 0.12 * fine)
                 f.setScissorRect(MTLScissorRect(x: Int(x), y: 0, width: Int(W / 2), height: Int(H)))
                 f.setFragmentBytes(&u, length: MemoryLayout<WarpU>.stride, index: 0); f.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             }

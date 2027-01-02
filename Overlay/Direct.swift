@@ -61,12 +61,13 @@ extension Stage {
     }
     func runDirect() {
         guard let p = by["web"] else { return }; let d = browser.deck, n = browser.now
-        guard direct else { if pair.on { pair.off(d, n); view.insertSubview(pair, belowSubview: mtk) }; gfx.inStep = false; return }
+        guard direct else { if pair.on { pair.off(d, n); view.insertSubview(pair, belowSubview: mtk) }; gfx.inStep = false; holed = false; return }
         let size = mtk.bounds.size, m = p.model, k = sizeOf(p), x = p.w * k / 2, y = p.h * k / 2; gfx.inStep = true
         guard simd_dot(simd_normalize(p.shownPos - head.position), head.forward) > 0.2, let c = onScreen(m.move(V3(0, 0, 0)), -1, size), let c2 = onScreen(m.move(V3(0, 0, 0)), 1, size), let l = onScreen(m.move(V3(-x, 0, 0)), -1, size), let r = onScreen(m.move(V3(x, 0, 0)), -1, size), let t = onScreen(m.move(V3(0, y, 0)), -1, size), let b = onScreen(m.move(V3(0, -y, 0)), -1, size) else { pair.isHidden = true; return }
         let ex = (r - l) / Float(n.width), ey = (b - t) / Float(n.height), apart = CGVector(dx: CGFloat(c2.x - c.x), dy: CGFloat(c2.y - c.y)); pair.isHidden = false; pair.alpha = CGFloat(min(1, p.fade))
         let h = (hands + [pad]).first { $0.visible && $0.over == "web" && !($0 === pad && padInGame) }, at = h.flatMap { onScreen(head.position + $0.aim * $0.at, -1, size) }
-        pair.show(d, n, CGAffineTransform(a: CGFloat(ex.x), b: CGFloat(ex.y), c: CGFloat(ey.x), d: CGFloat(ey.y), tx: 0, ty: 0), CGPoint(x: CGFloat(c.x), y: CGFloat(c.y)), apart: apart, half: size.width / 2, round: CGFloat(p.corner * (0.25 + set.round * 0.15) / p.w) * n.width, dot: at.map { CGPoint(x: CGFloat($0.x), y: CGFloat($0.y)) }, press: CGFloat(h?.press ?? 0), hole: holes(p, size, apart))
+        let hole = holes(p, size, apart); holed = hole != nil
+        pair.show(d, n, CGAffineTransform(a: CGFloat(ex.x), b: CGFloat(ex.y), c: CGFloat(ey.x), d: CGFloat(ey.y), tx: 0, ty: 0), CGPoint(x: CGFloat(c.x), y: CGFloat(c.y)), apart: apart, half: size.width / 2, round: CGFloat(p.corner * (0.25 + set.round * 0.15) / p.w) * n.width, dot: at.map { CGPoint(x: CGFloat($0.x), y: CGFloat($0.y)) }, press: CGFloat(h?.press ?? 0), hole: hole)
         if view.subviews.firstIndex(of: pair).map({ $0 < (view.subviews.firstIndex(of: mtk) ?? 0) }) == true { view.insertSubview(pair, aboveSubview: mtk) }
     }
     /// puts a page back where it lives when it isn't on the sign-in screen
